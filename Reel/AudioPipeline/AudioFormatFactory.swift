@@ -74,14 +74,39 @@ enum AudioFormatFactory {
                     mBytesPerPacket: 0, mFramesPerPacket: 1024, mBytesPerFrame: 0,
                     mChannelsPerFrame: channels, mBitsPerChannel: 0, mReserved: 0)
             }
+            // FormatInfo describes only the AAC-LC base layer: for HE-AAC that's half the sample
+            // rate and 1024 frames, while the decoder really puts out 2048 frames at the full rate.
+            // FormatList puts the richest layer (HE-AAC v2, HE-AAC) first.
+            if status == noErr, let best = Self.richestAACLayer(cookie: cookie, base: asbd) { asbd = best }
             if asbd.mFramesPerPacket == 0 { asbd.mFramesPerPacket = 1024 }
             let fd = try create(&asbd, cookie: cookie)
             return PassthroughAudioFormat(formatDescription: fd, framesPerPacket: Int(asbd.mFramesPerPacket),
                                           sampleRate: asbd.mSampleRate, stripsADTSHeader: stripsADTS,
-                                          description: asbd.mFormatID == kAudioFormatMPEG4AAC ? "AAC" : "HE-AAC")
+                                          description: asbd.mFormatID == kAudioFormatMPEG4AAC_HE_V2 ? "HE-AAC v2"
+                                            : asbd.mFormatID == kAudioFormatMPEG4AAC_HE ? "HE-AAC" : "AAC")
 
         default:
             throw AudioFormatError.notPassthrough(ffString(avcodec_get_name(par.codec_id)) ?? "?")
+        }
+    }
+
+    /// The first decodable entry of kAudioFormatProperty_FormatList for an AAC magic cookie.
+    static func richestAACLayer(cookie: [UInt8], base: AudioStreamBasicDescription) -> AudioStreamBasicDescription? {
+        cookie.withUnsafeBytes { raw -> AudioStreamBasicDescription? in
+            guard let ptr = raw.baseAddress else { return nil }
+            var info = AudioFormatInfo(mASBD: base, mMagicCookie: ptr, mMagicCookieSize: UInt32(raw.count))
+            let infoSize = UInt32(MemoryLayout<AudioFormatInfo>.size)
+            var size: UInt32 = 0
+            guard AudioFormatGetPropertyInfo(kAudioFormatProperty_FormatList, infoSize, &info, &size) == noErr,
+                  size >= UInt32(MemoryLayout<AudioFormatListItem>.size) else { return nil }
+            var items = [AudioFormatListItem](repeating: AudioFormatListItem(),
+                                              count: Int(size) / MemoryLayout<AudioFormatListItem>.size)
+            guard AudioFormatGetProperty(kAudioFormatProperty_FormatList, infoSize, &info, &size, &items) == noErr
+            else { return nil }
+            let usable: Set<AudioFormatID> = [kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2]
+            return items.prefix(Int(size) / MemoryLayout<AudioFormatListItem>.size)
+                .map(\.mASBD)
+                .first { usable.contains($0.mFormatID) && $0.mSampleRate > 0 && $0.mFramesPerPacket > 0 }
         }
     }
 

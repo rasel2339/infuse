@@ -122,7 +122,8 @@ final class PassthroughAudioFeeder: AudioFeeding, @unchecked Sendable {
         guard let format else { return nil }
         let packetDuration = CMTime(value: CMTimeValue(format.framesPerPacket), timescale: CMTimeScale(format.sampleRate))
         let pts: CMTime
-        if let ts = packet.bestTimestamp { pts = timing.time(ts) }
+        // Rounded container timestamps are snapped onto the previous packet's end.
+        if let ts = packet.bestTimestamp { pts = AudioContinuity.start(for: timing.time(ts), expected: nextPTS) }
         else if nextPTS.isValid { pts = nextPTS }
         else { return nil }
         let end = CMTimeAdd(pts, packetDuration)

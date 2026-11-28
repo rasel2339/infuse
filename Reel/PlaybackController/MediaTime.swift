@@ -23,6 +23,22 @@ struct StreamTimeConverter {
     func seconds(_ ts: Int64) -> Double { time(ts).seconds }
 }
 
+/// Keeps consecutive audio buffers back to back.
+///
+/// Container timestamps are rounded (Matroska stores whole milliseconds, so a 46.44 ms HE-AAC
+/// packet is stamped 47, 93, 140 …). Fed as-is, the renderer sees a tiny gap or overlap at almost
+/// every packet and patches each one, which you hear as crackling. A timestamp within `tolerance`
+/// of where the previous buffer ended is treated as rounding; anything further is a real jump.
+enum AudioContinuity {
+    static let tolerance = 0.04
+
+    static func start(for timestamp: CMTime, expected: CMTime) -> CMTime {
+        guard expected.isValid, timestamp.isValid,
+              abs(CMTimeGetSeconds(CMTimeSubtract(timestamp, expected))) < tolerance else { return timestamp }
+        return expected
+    }
+}
+
 enum SampleBufferFactory {
     /// Copies `bytes` into a new CMBlockBuffer.
     static func blockBuffer(_ bytes: UnsafeRawBufferPointer) -> CMBlockBuffer? {

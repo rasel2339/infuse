@@ -143,10 +143,8 @@ final class PCMAudioFeeder: AudioFeeding, @unchecked Sendable {
         let rate = CMTimeScale(output.sampleRate)
         var start = output.pts.map { timing.time($0) } ?? nextExpected
         if !start.isValid { start = playFrom }
-        // Keep buffers contiguous unless the stream really jumps (> 40 ms).
-        if nextExpected.isValid, abs(CMTimeGetSeconds(CMTimeSubtract(start, nextExpected))) < 0.04 {
-            start = nextExpected
-        }
+        // Keep buffers contiguous unless the stream really jumps.
+        start = AudioContinuity.start(for: start, expected: nextExpected)
         let duration = CMTime(value: CMTimeValue(output.frameCount), timescale: rate)
         let end = CMTimeAdd(start, duration)
         nextExpected = end
