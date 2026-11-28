@@ -11,6 +11,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     let ui = PlayerUIState()
     private var keyMonitor: Any?
     private var scrollMonitor: Any?
+    private var mouseMonitor: Any?
+    private lazy var videoMouse = window.map { VideoMouseHandler(window: $0, controller: controller, ui: ui) }
     private lazy var swipeSeek = SwipeSeekHandler(controller: controller, ui: ui)
     private var nowPlaying: NowPlaying?
     private var pictureInPicture: PictureInPicture?
@@ -88,7 +90,7 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.setFrame(frame, display: true, animate: false)
     }
 
-    // MARK: - Keyboard and swipes
+    // MARK: - Keyboard, swipes and mouse
 
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -100,6 +102,11 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
             guard let self, event.window === self.window else { return event }
             return self.swipeSeek.handle(event) ? nil : event
         }
+        // Drag the picture to move the window; click to play/pause, double-click for full screen.
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            guard let self, event.window === self.window else { return event }
+            return self.videoMouse?.handle(event) == true ? nil : event
+        }
     }
 
     // MARK: - NSWindowDelegate
@@ -109,6 +116,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         keyMonitor = nil
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
         scrollMonitor = nil
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        mouseMonitor = nil
         (window?.contentView as? PlayerView)?.tearDown()
         nowPlayingTimer?.invalidate()
         nowPlaying?.tearDown()

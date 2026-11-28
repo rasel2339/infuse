@@ -8,11 +8,9 @@ struct ControlsOverlay: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            // Click to play/pause, double-click for full screen.
+            // Clicks and drags on the picture are handled by VideoMouseHandler (click to
+            // play/pause, double-click for full screen, drag to move the window).
             Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { ui.toggleFullScreen?() }
-                .onTapGesture(count: 1) { controller.togglePlayPause(); ui.onActivity?() }
 
             statusOverlay
 
@@ -56,6 +54,7 @@ struct ControlsOverlay: View {
                         .transition(.opacity)
                 }
             }
+            .onHover { ui.isOverBanner = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(.top, 64).padding(.trailing, 24)
 

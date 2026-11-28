@@ -134,6 +134,8 @@ final class PlayerUIState {
     var controlsVisible = true
     /// True while the pointer is over the control bar (keeps it from hiding).
     var isInteracting = false
+    /// True while the pointer is over the resume / Virtual Surround banner.
+    @ObservationIgnored var isOverBanner = false
     var showInfo = false
     var showSubtitleDownload = false
     var pictureInPictureSupported = false
