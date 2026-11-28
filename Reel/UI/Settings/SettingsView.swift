@@ -72,7 +72,7 @@ struct AudioSettingsView: View {
             Section("Output") {
                 if let device = monitor.device {
                     LabeledContent("Device", value: "\(device.name) · \(device.transportLabel)")
-                    LabeledContent("Reel uses", value: decision(for: device))
+                    LabeledContent("Video player uses", value: decision(for: device))
                 } else {
                     Text("No output device").foregroundStyle(.secondary)
                 }
@@ -83,7 +83,7 @@ struct AudioSettingsView: View {
             } header: {
                 Text("Virtual Surround")
             } footer: {
-                Text("Each surround channel is placed on a virtual speaker (centre 0°, fronts ±30°, surrounds ±110°, rears ±150°) and rendered with Apple’s HRTF; the LFE goes to both ears. Room ambience adds a light reverb that can help the sound feel less “inside your head”. TrueHD Atmos and DTS:X play their channel bed; E-AC-3 is decoded by Reel in this mode.")
+                Text("Each surround channel is placed on a virtual speaker (centre 0°, fronts ±30°, surrounds ±110°, rears ±150°) and rendered with Apple’s HRTF; the LFE goes to both ears. Room ambience adds a light reverb that can help the sound feel less “inside your head”. TrueHD Atmos and DTS:X play their channel bed; E-AC-3 is decoded by Video player in this mode.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -107,7 +107,7 @@ struct AudioSettingsView: View {
     private func decision(for device: AudioOutputDevice) -> String {
         let remembered = settings.rememberedVirtualSurround(for: device.uid)
         let d = AudioRoutePolicy.decide(mode: settings.audioMode, device: device, remembered: remembered)
-        if d.offerVirtualSurround { return "\(d.rendering.label) (Reel will offer Virtual Surround)" }
+        if d.offerVirtualSurround { return "\(d.rendering.label) (Video player will offer Virtual Surround)" }
         return d.rendering.label
     }
 }

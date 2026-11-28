@@ -23,11 +23,11 @@ enum AudioMode: String, CaseIterable, Identifiable, Sendable {
     var explanation: String {
         switch self {
         case .auto:
-            return "AirPods, Beats and the Mac’s speakers get Apple Spatial Audio. For other headphones Reel offers Virtual Surround and remembers your answer for each device."
+            return "AirPods, Beats and the Mac’s speakers get Apple Spatial Audio. For other headphones Video player offers Virtual Surround and remembers your answer for each device."
         case .spatial:
             return "Multichannel and Atmos audio go to macOS, which spatializes them for AirPods and Beats (with head tracking) and the built-in speakers, and passes them on to receivers and other outputs."
         case .virtualSurround:
-            return "Reel places each 5.1/7.1 channel on a virtual speaker around you and renders it for headphones with Apple’s HRTF. Works with any headphones. Stereo sources play unchanged."
+            return "Video player places each 5.1/7.1 channel on a virtual speaker around you and renders it for headphones with Apple’s HRTF. Works with any headphones. Stereo sources play unchanged."
         case .stereo:
             return "Plain two-channel downmix with no spatial processing."
         }

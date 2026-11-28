@@ -7,7 +7,10 @@
 FFMPEG_LDFLAGS = -lz -lbz2 -liconv -lm -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework CoreServices -framework VideoToolbox
 #include? "../Vendor/FFmpeg/FFmpeg.xcconfig"
 
-PRODUCT_NAME = Reel
+PRODUCT_NAME = Video player
+// Keep the Swift module name so the tests can still `@testable import Reel`.
+PRODUCT_MODULE_NAME = Reel
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 PRODUCT_BUNDLE_IDENTIFIER = app.reel.player
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1

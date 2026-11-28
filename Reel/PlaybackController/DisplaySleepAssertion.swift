@@ -11,7 +11,7 @@ final class DisplaySleepAssertion {
         let result = IOPMAssertionCreateWithName(
             kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
             IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            "Reel is playing video" as CFString,
+            "Video player is playing video" as CFString,
             &assertionID)
         held = result == kIOReturnSuccess
     }

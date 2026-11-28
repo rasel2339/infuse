@@ -336,7 +336,7 @@ private struct VirtualSurroundBanner: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Use Virtual Surround for \(device.name)?")
                     .font(.callout.weight(.semibold)).foregroundStyle(.white)
-                Text("Renders this \(layout) mix through virtual speakers around you, for headphones without Apple Spatial Audio. Reel remembers your answer for this device.")
+                Text("Renders this \(layout) mix through virtual speakers around you, for headphones without Apple Spatial Audio. Video player remembers your answer for this device.")
                     .font(.caption).foregroundStyle(.white.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {

@@ -4,6 +4,6 @@
 PRODUCT_NAME = ReelTests
 PRODUCT_BUNDLE_IDENTIFIER = app.reel.player.tests
 GENERATE_INFOPLIST_FILE = YES
-TEST_HOST = $(BUILT_PRODUCTS_DIR)/Reel.app/Contents/MacOS/Reel
+TEST_HOST = $(BUILT_PRODUCTS_DIR)/Video player.app/Contents/MacOS/Video player
 BUNDLE_LOADER = $(TEST_HOST)
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks @loader_path/../Frameworks

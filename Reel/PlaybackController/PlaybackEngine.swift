@@ -240,7 +240,7 @@ final class PlaybackEngine: @unchecked Sendable {
                                      subtitles: subtitles, defaultSubtitleID: defaultSubtitle?.id)))
 
             guard videoFeeder != nil || audioFeeder != nil else {
-                emit(.failed("Reel can't play any stream in this file yet."))
+                emit(.failed("Video player can't play any stream in this file yet."))
                 return
             }
 
@@ -374,11 +374,11 @@ final class PlaybackEngine: @unchecked Sendable {
         if let format, format.canFallBackToBaseLayer, !triedBaseLayerFallback {
             triedBaseLayerFallback = true
             next = .compressed(.baseLayerOnly)
-            notice = "This Mac couldn't render Dolby Vision for this file, so Reel is showing its HDR base layer."
+            notice = "This Mac couldn't render Dolby Vision for this file, so Video player is showing its HDR base layer."
         } else if format != nil, format?.dolbyVisionMode != .native, !triedDecodedFallback {
             triedDecodedFallback = true
             next = .decoded
-            notice = "The hardware decoder rejected this video; Reel is decoding it with FFmpeg instead."
+            notice = "The hardware decoder rejected this video; Video player is decoding it with FFmpeg instead."
         }
         if let next {
             Log.video.error("Video path failed (\(String(describing: error), privacy: .public)); trying another path")

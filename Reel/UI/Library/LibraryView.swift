@@ -120,7 +120,7 @@ struct LibraryView: View {
             ContentUnavailableView {
                 Label("Add your video folders", systemImage: "externaldrive")
             } description: {
-                Text("Reel remembers the folders you add (for example on your external SSD) and lists the videos in them.")
+                Text("Video player remembers the folders you add (for example on your external SSD) and lists the videos in them.")
             } actions: {
                 Button("Add Folder…") { library.presentAddFolderPanel() }.buttonStyle(.borderedProminent)
             }
