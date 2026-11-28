@@ -8,6 +8,8 @@ struct SettingsView: View {
                 .tabItem { Label("Audio", systemImage: "headphones") }
             SubtitleSettingsView()
                 .tabItem { Label("Subtitles", systemImage: "captions.bubble") }
+            ControlsSettingsView()
+                .tabItem { Label("Controls", systemImage: "hand.draw") }
         }
         .frame(width: 500)
         .padding(20)
@@ -47,6 +49,34 @@ struct SubtitleSettingsView: View {
                     settings.subtitleBackground = .none
                     settings.subtitleBottomOffset = 0
                 }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct ControlsSettingsView: View {
+    @Bindable private var settings = AppSettings.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Swipe left or right to go back or forward", isOn: $settings.swipeToSeek)
+                Picker("Each step", selection: $settings.swipeSeekStep) {
+                    ForEach(AppSettings.swipeSeekSteps, id: \.self) { s in
+                        Text(s >= 60 ? "\(s / 60) min" : "\(s) seconds").tag(s)
+                    }
+                }
+                .disabled(!settings.swipeToSeek)
+            } header: {
+                Text("Trackpad and Magic Mouse")
+            } footer: {
+                Text("Swipe with two fingers on a trackpad or one finger on a Magic Mouse. Swipe right to go forward, left to go back; a longer swipe jumps further. The seek bar shows where you'll land, and the jump happens when you lift your fingers.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Keyboard") {
+                LabeledContent("← / →", value: "Back / forward 10 s")
+                LabeledContent("⇧← / ⇧→", value: "Back / forward 60 s")
             }
         }
         .formStyle(.grouped)

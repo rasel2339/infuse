@@ -31,6 +31,18 @@ final class AppSettings {
         didSet { defaults.set(subtitleBottomOffset, forKey: Keys.subtitleBottomOffset) }
     }
 
+    // MARK: Controls
+
+    /// Swipe left/right on a trackpad or Magic Mouse to go back/forward.
+    var swipeToSeek: Bool {
+        didSet { defaults.set(swipeToSeek, forKey: Keys.swipeToSeek) }
+    }
+    /// Seconds per swipe step.
+    var swipeSeekStep: Int {
+        didSet { defaults.set(swipeSeekStep, forKey: Keys.swipeSeekStep) }
+    }
+    static let swipeSeekSteps = [5, 10, 15, 30, 60]
+
     // MARK: Audio
 
     /// Posted (on main) when anything that decides the audio path changes: the sound mode, room
@@ -94,6 +106,8 @@ final class AppSettings {
         static let audioMode = "audio.mode"
         static let virtualSurroundRoom = "audio.virtualSurroundRoom"
         static let rememberedDevices = "audio.rememberedDevices"
+        static let swipeToSeek = "controls.swipeToSeek"
+        static let swipeSeekStep = "controls.swipeSeekStep"
     }
 
     private init() {
@@ -101,6 +115,8 @@ final class AppSettings {
         subtitleScale = d.object(forKey: Keys.subtitleScale) as? Double ?? 1.0
         subtitleBackground = SubtitleBackground(rawValue: d.string(forKey: Keys.subtitleBackground) ?? "") ?? .none
         subtitleBottomOffset = d.object(forKey: Keys.subtitleBottomOffset) as? Double ?? 0.0
+        swipeToSeek = d.object(forKey: Keys.swipeToSeek) as? Bool ?? true
+        swipeSeekStep = d.object(forKey: Keys.swipeSeekStep) as? Int ?? 10
         audioMode = AudioMode(rawValue: d.string(forKey: Keys.audioMode) ?? "") ?? .auto
         virtualSurroundRoom = d.bool(forKey: Keys.virtualSurroundRoom)
         rememberedDevices = d.data(forKey: Keys.rememberedDevices)

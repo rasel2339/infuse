@@ -10,6 +10,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     let controller: PlaybackController
     let ui = PlayerUIState()
     private var keyMonitor: Any?
+    private var scrollMonitor: Any?
+    private lazy var swipeSeek = SwipeSeekHandler(controller: controller, ui: ui)
     private var nowPlaying: NowPlaying?
     private var pictureInPicture: PictureInPicture?
     private var nowPlayingTimer: Timer?
@@ -85,12 +87,17 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         window.setFrame(frame, display: true, animate: false)
     }
 
-    // MARK: - Keyboard
+    // MARK: - Keyboard and swipes
 
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.window else { return event }
             return KeyCommands.handle(event, controller: self.controller, ui: self.ui, window: self.window) ? nil : event
+        }
+        // Horizontal swipes (trackpad, Magic Mouse) seek back and forward.
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, event.window === self.window else { return event }
+            return self.swipeSeek.handle(event) ? nil : event
         }
     }
 
@@ -99,6 +106,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        scrollMonitor = nil
         (window?.contentView as? PlayerView)?.tearDown()
         nowPlayingTimer?.invalidate()
         nowPlaying?.tearDown()
