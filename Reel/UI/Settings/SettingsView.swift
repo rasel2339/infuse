@@ -50,8 +50,71 @@ struct SubtitleSettingsView: View {
                     settings.subtitleBottomOffset = 0
                 }
             }
+            OpenSubtitlesSettings()
         }
         .formStyle(.grouped)
+    }
+}
+
+/// OpenSubtitles.com account for "Download Subtitles…". The key and password live in the keychain.
+private struct OpenSubtitlesSettings: View {
+    @State private var apiKey = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var language = "en"
+    @State private var loaded = false
+    @State private var check: String?
+
+    var body: some View {
+        Section {
+            SecureField("API key", text: $apiKey)
+            TextField("Username (optional)", text: $username)
+            SecureField("Password (optional)", text: $password)
+            Picker("Preferred language", selection: $language) {
+                ForEach(SubtitleDownloads.languages, id: \.code) { Text($0.name).tag($0.code) }
+            }
+            HStack {
+                Button("Save") { save() }
+                Button("Test Connection") { Task { await test() } }.disabled(apiKey.isEmpty)
+                if let check { Text(check).font(.caption).foregroundStyle(.secondary) }
+            }
+        } header: {
+            Text("Download subtitles (OpenSubtitles.com)")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Every app needs its own free API key: sign up at opensubtitles.com, open your profile › API consumers, create one and paste its key here. Without logging in you get a few downloads a day; with a free account you get more. The key and password are kept in your keychain.")
+                Link("Get an API key", destination: URL(string: "https://www.opensubtitles.com/en/consumers")!)
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            apiKey = SubtitleDownloads.apiKey
+            username = SubtitleDownloads.username
+            password = SubtitleDownloads.password
+            language = SubtitleDownloads.language
+        }
+        .onChange(of: language) { SubtitleDownloads.language = language }
+    }
+
+    private func save() {
+        SubtitleDownloads.apiKey = apiKey
+        SubtitleDownloads.username = username
+        SubtitleDownloads.password = password
+        check = "Saved."
+    }
+
+    private func test() async {
+        save()
+        check = "Checking…"
+        do {
+            let client = try await SubtitleDownloads.client()
+            _ = try await client.search(.init(text: "big buck bunny", languages: ["en"]))
+            check = client.token == nil ? "Connected (not logged in)." : "Connected and logged in."
+        } catch {
+            check = error.localizedDescription
+        }
     }
 }
 
@@ -68,15 +131,17 @@ struct ControlsSettingsView: View {
                     }
                 }
                 .disabled(!settings.swipeToSeek)
+                Toggle("Scroll up or down to change the volume", isOn: $settings.scrollForVolume)
             } header: {
                 Text("Trackpad and Magic Mouse")
             } footer: {
-                Text("Swipe with two fingers on a trackpad or one finger on a Magic Mouse. Swipe right to go forward, left to go back; a longer swipe jumps further. The seek bar shows where you'll land, and the jump happens when you lift your fingers.")
+                Text("Swipe with two fingers on a trackpad or one finger on a Magic Mouse. Swipe right to go forward, left to go back; a longer swipe jumps further. The seek bar shows where you'll land, and the jump happens when you lift your fingers. Scroll up for louder, down for quieter; a mouse wheel works too.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Keyboard") {
                 LabeledContent("← / →", value: "Back / forward 10 s")
                 LabeledContent("⇧← / ⇧→", value: "Back / forward 60 s")
+                LabeledContent("↑ / ↓", value: "Volume up / down")
             }
         }
         .formStyle(.grouped)

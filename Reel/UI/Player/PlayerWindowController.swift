@@ -35,7 +35,8 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.title = url.lastPathComponent
+        let name = MovieTitle(fileName: url.lastPathComponent)
+        window.title = [name.title, name.subtitle].compactMap { $0 }.joined(separator: " — ")
         window.representedURL = url
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

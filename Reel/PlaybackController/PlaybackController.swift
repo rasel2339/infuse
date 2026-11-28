@@ -16,6 +16,8 @@ final class PlaybackController {
     }
 
     let url: URL
+    /// A readable name from the file name ("A Talent For Murder (2026)").
+    let movieTitle: MovieTitle
     let videoLayer: AVSampleBufferDisplayLayer
     private(set) var status: Status = .opening
     private(set) var media: PlaybackEngine.OpenedMedia?
@@ -82,6 +84,7 @@ final class PlaybackController {
 
     init(url: URL, history: PlaybackHistory? = nil, preferences: Preferences = Preferences()) {
         self.url = url
+        movieTitle = MovieTitle(fileName: url.lastPathComponent)
         identity = FileIdentity(url: url)
         self.history = history
         self.preferences = preferences
@@ -330,6 +333,23 @@ final class PlaybackController {
         subtitles?.select(id)
         let title = subtitleTracks.first { $0.id == id }?.menuTitle
         showToast(title.map { "Subtitles: \($0)" } ?? "Subtitles off")
+    }
+
+    /// Loads a subtitle file that was just downloaded (or picked) and switches to it.
+    func addSubtitleFile(_ url: URL) async throws {
+        guard let subtitles else { return }
+        let video = self.url
+        let candidate = Self.subtitleCandidate(url, video: video)
+        let id = try await Task.detached(priority: .userInitiated) { try subtitles.addExternal(candidate) }.value
+        subtitleTracks = subtitles.tracks
+        selectSubtitle(id)
+    }
+
+    private nonisolated static func subtitleCandidate(_ url: URL, video: URL) -> ExternalSubtitles.Candidate {
+        let base = video.deletingPathExtension().lastPathComponent.lowercased()
+        let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+        let tags = stem.hasPrefix(base) ? stem.dropFirst(base.count).split(separator: ".").map(String.init) : []
+        return ExternalSubtitles.candidate(url: url, tags: tags)
     }
 
     /// S key: off → track 1 → track 2 … → off.

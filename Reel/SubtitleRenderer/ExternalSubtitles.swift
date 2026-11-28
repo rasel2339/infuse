@@ -13,8 +13,14 @@ enum ExternalSubtitles {
         var hearingImpaired: Bool
     }
 
+    /// Files next to the video, then downloaded ones kept in the app's own folder (used when the
+    /// video's folder can't be written to).
     static func find(for video: URL) -> [Candidate] {
-        let dir = video.deletingLastPathComponent()
+        find(for: video, in: video.deletingLastPathComponent())
+            + find(for: video, in: SubtitleDownloads.fallbackFolder)
+    }
+
+    static func find(for video: URL, in dir: URL) -> [Candidate] {
         let base = video.deletingPathExtension().lastPathComponent.lowercased()
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
         return names.sorted().compactMap { name -> Candidate? in
@@ -23,10 +29,15 @@ enum ExternalSubtitles {
             let stem = url.deletingPathExtension().lastPathComponent
             guard stem.lowercased() == base || stem.lowercased().hasPrefix(base + ".") else { return nil }
             let tags = stem.dropFirst(base.count).split(separator: ".").map { $0.lowercased() }
-            return Candidate(url: url, language: tags.compactMap(languageCode).first,
-                             forced: tags.contains("forced"),
-                             hearingImpaired: tags.contains("sdh") || tags.contains("hi") || tags.contains("cc"))
+            return candidate(url: url, tags: tags)
         }
+    }
+
+    /// A candidate for one file, its tags being the dot-separated parts after the video's name.
+    static func candidate(url: URL, tags: [String]) -> Candidate {
+        Candidate(url: url, language: tags.compactMap(languageCode).first,
+                  forced: tags.contains("forced"),
+                  hearingImpaired: tags.contains("sdh") || tags.contains("hi") || tags.contains("cc"))
     }
 
     /// "en", "eng", "english" → ISO 639-2 "eng"-style code (returned as given when it looks like one).

@@ -16,6 +16,13 @@ struct ControlsOverlay: View {
 
             statusOverlay
 
+            if ui.controlsVisible {
+                TitleBar(title: controller.movieTitle)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             if let toast = controller.toast {
                 Text(toast)
                     .font(.callout.weight(.medium))
@@ -23,7 +30,7 @@ struct ControlsOverlay: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.black.opacity(0.7), in: Capsule())
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 28)
+                    .padding(.top, ui.controlsVisible ? 64 : 28)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -31,7 +38,7 @@ struct ControlsOverlay: View {
             if ui.showInfo {
                 InfoOverlay(controller: controller)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 40).padding(.leading, 24)
+                    .padding(.top, 64).padding(.leading, 24)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -50,7 +57,7 @@ struct ControlsOverlay: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, 28).padding(.trailing, 24)
+            .padding(.top, 64).padding(.trailing, 24)
 
             if ui.controlsVisible {
                 ControlBar(controller: controller, ui: ui)
@@ -58,6 +65,11 @@ struct ControlsOverlay: View {
             }
         }
         .ignoresSafeArea()
+        .sheet(isPresented: Binding(get: { ui.showSubtitleDownload }, set: { ui.showSubtitleDownload = $0 })) {
+            SubtitleDownloadView(model: SubtitleDownloadModel(
+                video: controller.url, movieTitle: controller.movieTitle,
+                addToPlayer: { [controller] url in try await controller.addSubtitleFile(url) }))
+        }
         // Drop another video onto the player to play it instead.
         .dropDestination(for: URL.self) { urls, _ in
             let videos = urls.filter(SupportedMedia.isVideo)
@@ -89,6 +101,36 @@ struct ControlsOverlay: View {
     }
 }
 
+/// The film's name across the top, shown and hidden with the control bar. Sits in the title bar
+/// row, clear of the window buttons, over a soft shade so it reads on bright scenes.
+private struct TitleBar: View {
+    let title: MovieTitle
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(title.title)
+                .font(.headline)
+            if let subtitle = title.subtitle {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+            }
+        }
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+        .padding(.horizontal, 90)   // clear of the close/minimise/zoom buttons
+        .padding(.top, 6)
+        .padding(.bottom, 30)
+        .frame(maxWidth: .infinity)
+        .background(
+            LinearGradient(colors: [.black.opacity(0.65), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct ControlBar: View {
     let controller: PlaybackController
     let ui: PlayerUIState
@@ -116,7 +158,7 @@ private struct ControlBar: View {
                     .monospacedDigit().font(.callout).foregroundStyle(.secondary)
 
                 AudioMenu(controller: controller)
-                SubtitleMenu(controller: controller)
+                SubtitleMenu(controller: controller, ui: ui)
                 SpeedMenu(controller: controller)
                 VolumeControl(controller: controller)
 
@@ -239,6 +281,7 @@ private struct AudioMenu: View {
 
 private struct SubtitleMenu: View {
     let controller: PlaybackController
+    let ui: PlayerUIState
 
     var body: some View {
         Menu {
@@ -260,6 +303,7 @@ private struct SubtitleMenu: View {
                 }
             }
             Divider()
+            Button("Download Subtitles…") { ui.showSubtitleDownload = true }
             SettingsLink { Text("Subtitle Style…") }
         } label: {
             Image(systemName: controller.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")

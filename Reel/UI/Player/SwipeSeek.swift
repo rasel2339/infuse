@@ -1,13 +1,16 @@
 import AppKit
 
-/// Turns horizontal scroll gestures into seek steps: a two-finger swipe on a trackpad, a one-finger
-/// swipe on a Magic Mouse, or a tilt wheel. Swiping right goes forward, left goes back, whatever
-/// the "natural scrolling" setting.
+/// Turns scroll gestures into player actions: a two-finger swipe on a trackpad, a one-finger swipe
+/// on a Magic Mouse, or a mouse wheel.
 ///
-/// Gesture devices report phases (began → changed… → ended, then momentum). Every `pointsPerStep`
-/// of finger travel adds one step; the caller previews the target while the fingers move and seeks
-/// once when they lift. Momentum events after the lift are swallowed so the film doesn't keep
-/// sliding. A vertical-first gesture is left alone. Wheels without phases step once per notch.
+/// - Left/right seeks: right goes forward, left goes back, whatever the "natural scrolling"
+///   setting. Every `pointsPerStep` of finger travel adds one step; the caller previews the target
+///   while the fingers move and seeks once when they lift. A tilt wheel steps once per notch.
+/// - Up/down changes the volume: fingers (or the wheel) up = louder.
+///
+/// A gesture's direction is decided by its first movement and kept until the fingers lift, so a
+/// seek doesn't drift into the volume or back. Momentum after the lift is swallowed so neither
+/// keeps sliding.
 struct SwipeSeekTracker {
     enum Action: Equatable {
         /// Not a horizontal seek gesture: let the event through.
@@ -20,6 +23,8 @@ struct SwipeSeekTracker {
         case commit(steps: Int)
         /// A wheel notch with no gesture phases: seek one step now (+1 forward, -1 back).
         case step(Int)
+        /// Change the volume by this much (fraction of full scale, + = louder).
+        case volume(Float)
     }
 
     struct Input {
@@ -52,6 +57,14 @@ struct SwipeSeekTracker {
 
     /// Finger travel (in points) for one step.
     var pointsPerStep: CGFloat = 60
+    /// Finger travel (in points) from silent to full volume.
+    var pointsForFullVolume: CGFloat = 400
+    /// Volume change per notch of a mouse wheel.
+    var volumePerNotch: Float = 0.05
+    /// Whether up/down scrolling changes the volume (otherwise it's left alone).
+    var volumeEnabled = true
+    /// Whether left/right scrolling seeks (otherwise it's left alone).
+    var seekEnabled = true
 
     private enum Axis { case undecided, horizontal, vertical }
     private var axis: Axis = .undecided
@@ -66,6 +79,11 @@ struct SwipeSeekTracker {
         input.directionInverted ? input.deltaX : -input.deltaX
     }
 
+    /// Upward finger movement (or a wheel rolled away from you) is positive.
+    private static func fingerUp(_ input: Input) -> CGFloat {
+        input.directionInverted ? -input.deltaY : input.deltaY
+    }
+
     mutating func handle(_ input: Input) -> Action {
         // Momentum after the fingers lift.
         if !input.momentumPhase.isEmpty {
@@ -76,10 +94,15 @@ struct SwipeSeekTracker {
             return swallow ? .consume : .pass
         }
 
-        // A plain wheel (tilt or Shift-scroll): one step per notch.
+        // A plain wheel: tilt (or Shift-scroll) seeks one step per notch, rolling changes the volume.
         if input.phase.isEmpty {
-            guard !input.hasPreciseDeltas, abs(input.deltaX) > abs(input.deltaY), input.deltaX != 0 else { return .pass }
-            return .step(Self.fingerDelta(input) > 0 ? 1 : -1)
+            guard !input.hasPreciseDeltas else { return .pass }
+            if abs(input.deltaX) > abs(input.deltaY), input.deltaX != 0 {
+                return seekEnabled ? .step(Self.fingerDelta(input) > 0 ? 1 : -1) : .pass
+            }
+            guard volumeEnabled, input.deltaY != 0 else { return .pass }
+            let notches = Float(abs(input.deltaY).rounded(.up))
+            return .volume((Self.fingerUp(input) > 0 ? 1 : -1) * notches * volumePerNotch)
         }
 
         if input.phase.contains(.mayBegin) { return .pass }
@@ -97,7 +120,20 @@ struct SwipeSeekTracker {
         }
 
         let ending = input.phase.contains(.ended) || input.phase.contains(.cancelled)
-        guard axis == .horizontal else {
+        if axis == .vertical {
+            guard volumeEnabled else {
+                if ending { axis = .undecided }
+                return .pass
+            }
+            if ending {
+                axis = .undecided
+                swallowingMomentum = true
+                return .consume
+            }
+            let up = Self.fingerUp(input)
+            return up == 0 ? .consume : .volume(Float(up / pointsForFullVolume))
+        }
+        guard axis == .horizontal, seekEnabled else {
             if ending { axis = .undecided }
             return .pass
         }
@@ -119,7 +155,8 @@ struct SwipeSeekTracker {
     }
 }
 
-/// Connects a `SwipeSeekTracker` to the player: previews on the seek bar while swiping, seeks on lift.
+/// Connects a `SwipeSeekTracker` to the player: previews on the seek bar while swiping, seeks on
+/// lift, and changes the volume on up/down scrolls.
 @MainActor
 final class SwipeSeekHandler {
     private let controller: PlaybackController
@@ -136,7 +173,8 @@ final class SwipeSeekHandler {
     /// Returns true if the event was used (the caller should swallow it).
     func handle(_ event: NSEvent) -> Bool {
         let settings = AppSettings.shared
-        guard settings.swipeToSeek else { return false }
+        tracker.seekEnabled = settings.swipeToSeek
+        tracker.volumeEnabled = settings.scrollForVolume
         let stepSeconds = Double(settings.swipeSeekStep)
 
         switch tracker.handle(SwipeSeekTracker.Input(event)) {
@@ -157,9 +195,17 @@ final class SwipeSeekHandler {
         case .step(let direction):
             controller.skip(by: Double(direction) * stepSeconds)
             controller.showToast(Self.label(steps: direction, stepSeconds: stepSeconds, target: controller.displayedTime))
+        case .volume(let change):
+            let before = controller.isMuted ? 0 : controller.volume
+            controller.setVolume(before + change)
+            controller.showToast(Self.volumeLabel(controller.volume))
         }
         ui.onActivity?()
         return true
+    }
+
+    static func volumeLabel(_ volume: Float) -> String {
+        volume <= 0 ? "Volume: muted" : "Volume \(Int((volume * 100).rounded()))%"
     }
 
     static func label(steps: Int, stepSeconds: Double, target: Double) -> String {

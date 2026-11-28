@@ -1,6 +1,13 @@
 import Foundation
 import CFFmpeg
 
+enum SubtitleLoadError: LocalizedError {
+    case empty(String)
+    var errorDescription: String? {
+        switch self { case .empty(let name): return "\(name) has no subtitles in it." }
+    }
+}
+
 /// A subtitle track the user can pick (embedded stream or external file).
 struct SubtitleTrack: Identifiable, Equatable, Sendable {
     enum Source: Equatable, Sendable {
@@ -93,27 +100,41 @@ final class SubtitleManager: @unchecked Sendable {
     func loadExternal(for video: URL) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             for candidate in ExternalSubtitles.find(for: video) {
-                do {
-                    let (cues, codec) = try ExternalSubtitles.load(candidate.url)
-                    guard !cues.isEmpty else { continue }
-                    let store = CueStore()
-                    cues.forEach(store.add)
-                    let track = SubtitleTrack(
-                        id: "file-\(candidate.url.lastPathComponent)", source: .external(candidate.url),
-                        language: candidate.language, title: nil, format: CodecNames.displayName(codec: codec),
-                        isForced: candidate.forced, isDefault: false, isHearingImpaired: candidate.hearingImpaired,
-                        isBitmap: false)
-                    guard let self else { return }
-                    self.lock.lock()
-                    self._tracks.append(track)
-                    self.stores[track.id] = store
-                    self.lock.unlock()
-                    Log.subtitles.notice("Loaded \(cues.count) cues from \(candidate.url.lastPathComponent, privacy: .public)")
-                    self.onTracksChanged?()
-                } catch {
-                    Log.subtitles.error("Can't read \(candidate.url.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
-                }
+                guard let self else { return }
+                _ = try? self.load(candidate)
             }
+        }
+    }
+
+    /// Loads one more subtitle file while playing (e.g. just downloaded) and returns its track id.
+    func addExternal(_ candidate: ExternalSubtitles.Candidate) throws -> String {
+        try load(candidate)
+    }
+
+    @discardableResult
+    private func load(_ candidate: ExternalSubtitles.Candidate) throws -> String {
+        let id = "file-\(candidate.url.lastPathComponent)"
+        if tracks.contains(where: { $0.id == id }) { return id }
+        do {
+            let (cues, codec) = try ExternalSubtitles.load(candidate.url)
+            guard !cues.isEmpty else { throw SubtitleLoadError.empty(candidate.url.lastPathComponent) }
+            let store = CueStore()
+            cues.forEach(store.add)
+            let track = SubtitleTrack(
+                id: id, source: .external(candidate.url),
+                language: candidate.language, title: nil, format: CodecNames.displayName(codec: codec),
+                isForced: candidate.forced, isDefault: false, isHearingImpaired: candidate.hearingImpaired,
+                isBitmap: false)
+            lock.lock()
+            _tracks.append(track)
+            stores[track.id] = store
+            lock.unlock()
+            Log.subtitles.notice("Loaded \(cues.count) cues from \(candidate.url.lastPathComponent, privacy: .public)")
+            onTracksChanged?()
+            return id
+        } catch {
+            Log.subtitles.error("Can't read \(candidate.url.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+            throw error
         }
     }
 

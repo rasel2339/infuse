@@ -42,6 +42,10 @@ final class AppSettings {
         didSet { defaults.set(swipeSeekStep, forKey: Keys.swipeSeekStep) }
     }
     static let swipeSeekSteps = [5, 10, 15, 30, 60]
+    /// Scroll up/down (wheel, trackpad, Magic Mouse) to change the volume.
+    var scrollForVolume: Bool {
+        didSet { defaults.set(scrollForVolume, forKey: Keys.scrollForVolume) }
+    }
 
     // MARK: Audio
 
@@ -108,6 +112,7 @@ final class AppSettings {
         static let rememberedDevices = "audio.rememberedDevices"
         static let swipeToSeek = "controls.swipeToSeek"
         static let swipeSeekStep = "controls.swipeSeekStep"
+        static let scrollForVolume = "controls.scrollForVolume"
     }
 
     private init() {
@@ -117,6 +122,7 @@ final class AppSettings {
         subtitleBottomOffset = d.object(forKey: Keys.subtitleBottomOffset) as? Double ?? 0.0
         swipeToSeek = d.object(forKey: Keys.swipeToSeek) as? Bool ?? true
         swipeSeekStep = d.object(forKey: Keys.swipeSeekStep) as? Int ?? 10
+        scrollForVolume = d.object(forKey: Keys.scrollForVolume) as? Bool ?? true
         audioMode = AudioMode(rawValue: d.string(forKey: Keys.audioMode) ?? "") ?? .auto
         virtualSurroundRoom = d.bool(forKey: Keys.virtualSurroundRoom)
         rememberedDevices = d.data(forKey: Keys.rememberedDevices)
