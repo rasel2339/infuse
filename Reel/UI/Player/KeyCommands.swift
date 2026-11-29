@@ -2,7 +2,7 @@ import AppKit
 
 /// Player keyboard shortcuts.
 ///   Space play/pause · ←/→ ±10 s · ⇧←/→ ±60 s · ↑/↓ volume · F full screen · M mute · Esc exit full screen
-///   I info overlay · S cycle subtitles · A cycle audio tracks · Z fit / fill / stretch
+///   I info overlay · S cycle subtitles · A cycle audio tracks · Z zoom to fill
 @MainActor
 enum KeyCommands {
     static func handle(_ event: NSEvent, controller: PlaybackController, ui: PlayerUIState, window: NSWindow?) -> Bool {
@@ -32,7 +32,7 @@ enum KeyCommands {
             case "i": ui.showInfo.toggle()
             case "s": controller.cycleSubtitles()
             case "a": controller.cycleAudio()
-            case "z": controller.setScaling(controller.scaling.next)
+            case "z": controller.toggleZoomToFill()
             default: return false
             }
         }

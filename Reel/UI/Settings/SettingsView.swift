@@ -117,8 +117,10 @@ struct SettingsSearchItem: Identifiable, Hashable {
         .init(title: "Seek step", pane: .controls, extra: "seconds swipe jump"),
         .init(title: "Scroll to change volume", pane: .controls, extra: "wheel louder quieter"),
         .init(title: "Click to play or pause", pane: .controls, extra: "mouse pause"),
-        .init(title: "Picture size: fit, fill or stretch", pane: .controls, extra: "zoom crop aspect ratio scale black bars"),
+        .init(title: "Zoom to Fill (remove black bars)", pane: .controls, extra: "zoom crop aspect ratio letterbox black bars ultrawide wide stretch 21:9 32:9"),
         .init(title: "Keyboard shortcuts", pane: .controls, extra: "arrow keys"),
+        .init(title: "Show IMDb rating and release details", pane: .movieInfo, extra: "badges netflix 1080p dual audio genre"),
+        .init(title: "OMDb API key", pane: .movieInfo, extra: "imdb key"),
         .init(title: "Version", pane: .about),
     ]
 
@@ -135,17 +137,18 @@ struct SettingsSearchItem: Identifiable, Hashable {
 
 /// The settings panes, in sidebar order.
 enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
-    case audio, subtitles, downloads, controls, about
+    case audio, subtitles, downloads, movieInfo, controls, about
 
     var id: String { rawValue }
 
-    static let groups: [[SettingsPane]] = [[.audio, .subtitles, .downloads], [.controls], [.about]]
+    static let groups: [[SettingsPane]] = [[.audio, .subtitles, .downloads], [.movieInfo, .controls], [.about]]
 
     var title: String {
         switch self {
         case .audio: "Sound"
         case .subtitles: "Subtitles"
         case .downloads: "Subtitle Downloads"
+        case .movieInfo: "Movie Info"
         case .controls: "Controls"
         case .about: "About"
         }
@@ -156,6 +159,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: "speaker.wave.3.fill"
         case .subtitles: "captions.bubble.fill"
         case .downloads: "arrow.down.circle.fill"
+        case .movieInfo: "star.fill"
         case .controls: "hand.point.up.left.fill"
         case .about: "info.circle.fill"
         }
@@ -166,6 +170,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: .pink
         case .subtitles: .blue
         case .downloads: .green
+        case .movieInfo: .orange
         case .controls: .indigo
         case .about: .gray
         }
@@ -176,7 +181,8 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: "Choose how surround sound is played on your headphones and speakers."
         case .subtitles: "Change the size, background and position of text subtitles."
         case .downloads: "Find and download subtitles from OpenSubtitles.com."
-        case .controls: "Picture size, and trackpad, Magic Mouse, mouse and keyboard controls in the player."
+        case .movieInfo: "IMDb rating, genre and release details at the top of the player."
+        case .controls: "Zoom to Fill, and trackpad, Magic Mouse, mouse and keyboard controls in the player."
         case .about: "Version and build information."
         }
     }
@@ -187,7 +193,8 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: "sound audio spatial atmos surround headphones speakers virtual output dolby"
         case .subtitles: "subtitles captions size background font text srt"
         case .downloads: "download opensubtitles api key account login language"
-        case .controls: "controls trackpad magic mouse swipe scroll volume click keyboard shortcuts seek picture stretch fill zoom aspect"
+        case .movieInfo: "imdb rating stars omdb genre runtime badges netflix 1080p dual audio info"
+        case .controls: "controls trackpad magic mouse swipe scroll volume click keyboard shortcuts seek picture zoom fill black bars letterbox ultrawide"
         case .about: "about version"
         }
     }
@@ -203,6 +210,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: AudioSettingsView()
         case .subtitles: SubtitleSettingsView()
         case .downloads: SubtitleDownloadSettingsView()
+        case .movieInfo: MovieInfoSettingsView()
         case .controls: ControlsSettingsView()
         case .about: AboutSettingsView()
         }
@@ -281,6 +289,63 @@ struct SettingsHeader: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
+        }
+    }
+}
+
+struct MovieInfoSettingsView: View {
+    @Bindable private var settings = AppSettings.shared
+    @State private var key = ""
+    @State private var loaded = false
+    @State private var check: String?
+
+    var body: some View {
+        Form {
+            SettingsHeader(pane: .movieInfo)
+            Section {
+                Toggle("Show IMDb rating and release details", isOn: $settings.showMovieInfo)
+            } footer: {
+                Text("Shown under the title while the controls are visible: the IMDb rating, genre and running time, and tags such as 1080p, DD+ 5.1, Dual Audio, H.264, WEB and Netflix (read from the file and its name).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                SecureField("OMDb API key", text: $key)
+                HStack {
+                    Button("Save") { save() }
+                    Button("Test") { Task { await test() } }.disabled(key.isEmpty)
+                    if let check { Text(check).font(.caption).foregroundStyle(.secondary) }
+                }
+            } header: {
+                Text("IMDb ratings")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ratings come from OMDb, which needs a free API key (1,000 look-ups a day; each film is looked up once and remembered). Ask for one at omdbapi.com, click the link in the e-mail to turn it on, and paste it here. It's kept in your keychain. Without a key the release tags still show.")
+                    Link("Get a free OMDb key", destination: URL(string: "https://www.omdbapi.com/apikey.aspx")!)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            key = IMDbRatings.apiKey
+        }
+    }
+
+    private func save() {
+        IMDbRatings.apiKey = key
+        check = "Saved."
+    }
+
+    private func test() async {
+        save()
+        check = "Checking…"
+        do {
+            let facts = try await OMDbClient(apiKey: key).lookup(.init(title: "Inception", year: 2010))
+            check = facts?.rating.map { "Works: Inception is rated \($0) on IMDb." } ?? "Connected, but no rating came back."
+        } catch {
+            check = error.localizedDescription
         }
     }
 }
@@ -445,14 +510,11 @@ struct ControlsSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                Picker("Picture size", selection: $settings.videoScaling) {
-                    ForEach(VideoScaling.allCases) { Text($0.label).tag($0) }
-                }
-                Text(settings.videoScaling.explanation).font(.caption).foregroundStyle(.secondary)
+                Toggle("Zoom to Fill", isOn: $settings.zoomToFill)
             } header: {
                 Text("Picture")
             } footer: {
-                Text("Change it while watching with the picture-size button in the control bar, or press Z.")
+                Text("Many films have black bars inside the video itself, so on a wide screen you see bars on every side. Zoom to Fill finds those bars and zooms until the picture fills the screen's height. Only the black bars are cut off, never the picture. Turn it on or off while watching with the button in the control bar, or press Z.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
@@ -467,7 +529,7 @@ struct ControlsSettingsView: View {
                 LabeledContent("← / →", value: "Back / forward 10 s")
                 LabeledContent("⇧← / ⇧→", value: "Back / forward 60 s")
                 LabeledContent("↑ / ↓", value: "Volume up / down")
-                LabeledContent("Z", value: "Fit / Fill / Stretch")
+                LabeledContent("Z", value: "Zoom to Fill on / off")
             }
         }
         .formStyle(.grouped)

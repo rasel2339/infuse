@@ -14,7 +14,7 @@ final class PlayerView: NSView {
     private var displayLink: CADisplayLink?
     private var lastPrune = Date()
     private var laidOutVideoSize: CGSize?
-    private var laidOutScaling: VideoScaling?
+    private var laidOutArea: CGRect??
 
     init(controller: PlaybackController, ui: PlayerUIState) {
         self.controller = controller
@@ -23,6 +23,7 @@ final class PlayerView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
+        layer?.masksToBounds = true
         videoLayer.frame = bounds
         videoLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         layer?.addSublayer(videoLayer)
@@ -63,7 +64,9 @@ final class PlayerView: NSView {
     }
 
     @objc private func displayRefresh() {
-        if laidOutVideoSize != controller.media?.displaySize || laidOutScaling != controller.scaling { needsLayout = true }
+        if laidOutVideoSize != controller.media?.displaySize || laidOutArea != .some(controller.visibleArea) {
+            needsLayout = true
+        }
         guard let subtitles = controller.subtitles else { return }
         let t = controller.preciseTime
         subtitleLayer.show(subtitles.activeCues(at: t), style: AppSettings.shared.subtitleStyle)
@@ -83,14 +86,20 @@ final class PlayerView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        videoLayer.frame = bounds
-        let scaling = controller.scaling
-        if videoLayer.videoGravity != scaling.gravity { videoLayer.videoGravity = scaling.gravity }
+        let videoSize = controller.media?.displaySize
+        let area = controller.visibleArea
+        if let videoSize, let area {
+            // Zoom to Fill: the picture fills the view; the bars hang outside it and are clipped.
+            videoLayer.frame = BlackBars.videoFrame(in: bounds, videoSize: videoSize, content: area)
+        } else {
+            videoLayer.frame = bounds
+        }
         CATransaction.commit()
         subtitleLayer.contentsScale = window?.backingScaleFactor ?? 2
-        subtitleLayer.layout(in: bounds, videoSize: scaling.subtitleVideoSize(controller.media?.displaySize))
-        laidOutVideoSize = controller.media?.displaySize
-        laidOutScaling = scaling
+        let subtitleSize = videoSize.map { v in area.map { BlackBars.pictureSize(videoSize: v, content: $0) } ?? v }
+        subtitleLayer.layout(in: bounds, videoSize: subtitleSize)
+        laidOutVideoSize = videoSize
+        laidOutArea = .some(area)
     }
 
     override func updateTrackingAreas() {

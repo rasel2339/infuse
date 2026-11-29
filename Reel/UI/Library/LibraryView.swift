@@ -43,6 +43,7 @@ struct LibraryView: View {
             if !videos.isEmpty { model.open(videos) }
             return !videos.isEmpty || !folders.isEmpty
         }
+        .background(HideOnVideoLaunch())
         .sheet(isPresented: Binding(get: { model.inspector != nil }, set: { if !$0 { model.inspector = nil } })) {
             StreamInspectorSheet(model: model)
         }
@@ -336,5 +337,24 @@ private struct HistoryRow: View {
             Text(Formatting.time(entry.duration)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Hides the library window before it's shown when the app was started by opening a video
+/// (double-click in Finder, Open With, a drop on the Dock icon). It stays available from the
+/// Window menu and the Dock icon.
+private struct HideOnVideoLaunch: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, LibraryLaunch.hideOnLaunch else { return }
+            LibraryLaunch.hideOnLaunch = false
+            window.orderOut(nil)
+            // SwiftUI may still bring it forward as launch finishes.
+            DispatchQueue.main.async { window.orderOut(nil) }
+        }
     }
 }

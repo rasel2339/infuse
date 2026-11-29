@@ -15,7 +15,8 @@ struct ControlsOverlay: View {
             statusOverlay
 
             if ui.controlsVisible {
-                TitleBar(title: controller.movieTitle)
+                TitleBar(title: controller.movieTitle, facts: controller.facts,
+                         badges: controller.releaseBadges, showInfo: AppSettings.shared.showMovieInfo)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -28,7 +29,7 @@ struct ControlsOverlay: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.black.opacity(0.7), in: Capsule())
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, ui.controlsVisible ? 64 : 28)
+                    .padding(.top, ui.controlsVisible ? 104 : 28)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -36,7 +37,7 @@ struct ControlsOverlay: View {
             if ui.showInfo {
                 InfoOverlay(controller: controller)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 64).padding(.leading, 24)
+                    .padding(.top, 104).padding(.leading, 24)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -56,7 +57,7 @@ struct ControlsOverlay: View {
             }
             .onHover { ui.isOverBanner = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, 64).padding(.trailing, 24)
+            .padding(.top, 104).padding(.trailing, 24)
 
             if ui.controlsVisible {
                 ControlBar(controller: controller, ui: ui)
@@ -104,15 +105,51 @@ struct ControlsOverlay: View {
 /// row, clear of the window buttons, over a soft shade so it reads on bright scenes.
 private struct TitleBar: View {
     let title: MovieTitle
+    let facts: MovieFacts?
+    let badges: [String]
+    let showInfo: Bool
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 5) {
             Text(title.title)
                 .font(.headline)
             if let subtitle = title.subtitle {
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
+            }
+            if showInfo, let facts, facts.rating != nil || !facts.details.isEmpty {
+                HStack(spacing: 8) {
+                    if let rating = facts.rating {
+                        HStack(spacing: 4) {
+                            Text("IMDb")
+                                .font(.caption2.weight(.heavy))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Color(red: 0.96, green: 0.77, blue: 0.09), in: RoundedRectangle(cornerRadius: 3))
+                            Image(systemName: "star.fill").font(.caption2)
+                                .foregroundStyle(Color(red: 0.96, green: 0.77, blue: 0.09))
+                            Text(rating).font(.subheadline.weight(.semibold)) + Text("/10").font(.caption).foregroundColor(.white.opacity(0.6))
+                            if let votes = facts.votes {
+                                Text("(\(votes))").font(.caption).foregroundStyle(.white.opacity(0.6))
+                            }
+                        }
+                    }
+                    if !facts.details.isEmpty {
+                        Text(facts.details).font(.caption).foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+            }
+            if showInfo, !badges.isEmpty {
+                HStack(spacing: 5) {
+                    ForEach(badges, id: \.self) { badge in
+                        Text(badge)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
             }
         }
         .lineLimit(1)
@@ -124,7 +161,7 @@ private struct TitleBar: View {
         .padding(.bottom, 30)
         .frame(maxWidth: .infinity)
         .background(
-            LinearGradient(colors: [.black.opacity(0.65), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
         )
         .accessibilityElement(children: .combine)
     }
@@ -159,7 +196,7 @@ private struct ControlBar: View {
                 AudioMenu(controller: controller)
                 SubtitleMenu(controller: controller, ui: ui)
                 SpeedMenu(controller: controller)
-                ScalingMenu(controller: controller)
+                ZoomToFillButton(controller: controller)
                 VolumeControl(controller: controller)
 
                 if ui.pictureInPictureSupported {
@@ -316,30 +353,19 @@ private struct SubtitleMenu: View {
     }
 }
 
-/// Fit / Fill / Stretch.
-private struct ScalingMenu: View {
+/// Zoom to Fill: one button that cuts off the black bars inside the video (and nothing else).
+private struct ZoomToFillButton: View {
     let controller: PlaybackController
 
     var body: some View {
-        Menu {
-            ForEach(VideoScaling.allCases) { scaling in
-                Button {
-                    controller.setScaling(scaling)
-                } label: {
-                    if scaling == controller.scaling {
-                        Label(scaling.label, systemImage: "checkmark")
-                    } else {
-                        Text(scaling.label)
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: controller.scaling.symbol).font(.title3)
+        Button { controller.toggleZoomToFill() } label: {
+            Image(systemName: controller.zoomToFill ? "aspectratio.fill" : "aspectratio")
+                .font(.title3)
+                .foregroundStyle(controller.zoomToFill ? Color.accentColor : .white)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Picture size: \(controller.scaling.label) (Z)")
+        .buttonStyle(.plain)
+        .help(controller.zoomToFill ? "Zoom to Fill is on — click to show the black bars (Z)"
+                                    : "Zoom to Fill: remove the black bars in the video (Z)")
     }
 }
 

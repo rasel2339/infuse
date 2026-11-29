@@ -89,7 +89,7 @@ final class PlaybackController {
         self.history = history
         self.preferences = preferences
         let layer = AVSampleBufferDisplayLayer()
-        layer.videoGravity = AppSettings.shared.videoScaling.gravity
+        layer.videoGravity = .resizeAspect
         layer.backgroundColor = CGColor(gray: 0, alpha: 1)
         videoLayer = layer
         engine = PlaybackEngine(url: url, videoLayer: layer)
@@ -170,12 +170,48 @@ final class PlaybackController {
         seek(to: t)
     }
 
-    /// Fit / fill / stretch, as set in the player or Settings.
-    var scaling: VideoScaling { AppSettings.shared.videoScaling }
+    /// IMDb rating and details (when an OMDb key is set), looked up once the file opens.
+    private(set) var facts: MovieFacts?
+    /// "1080p", "DD+ 5.1", "Dual Audio", "H.264", "WEB", "Netflix".
+    private(set) var releaseBadges: [String] = []
 
-    func setScaling(_ value: VideoScaling) {
-        AppSettings.shared.videoScaling = value
-        showToast("Picture: \(value.label)")
+    /// Zoom to Fill is on (remembered for every video).
+    var zoomToFill: Bool { AppSettings.shared.zoomToFill }
+    /// Where the picture is inside the video frame once black bars are found (nil until looked).
+    private(set) var pictureArea: CGRect?
+    @ObservationIgnored private var lookingForBars = false
+
+    /// The part of the frame to show: just the picture when Zoom to Fill is on and bars were found.
+    var visibleArea: CGRect? { zoomToFill ? pictureArea : nil }
+
+    func toggleZoomToFill() {
+        AppSettings.shared.zoomToFill.toggle()
+        guard zoomToFill else { showToast("Zoom to Fill: Off"); return }
+        if let area = pictureArea {
+            showToast(area == BlackBars.full ? "Zoom to Fill: no black bars in this video" : "Zoom to Fill: On")
+        } else {
+            showToast("Zoom to Fill: looking for black bars…")
+            findBlackBars(announce: true)
+        }
+    }
+
+    /// Looks at a few frames through the film (in the background) to find black bars.
+    private func findBlackBars(announce: Bool) {
+        guard !lookingForBars, pictureArea == nil, let media, let index = media.videoStream?.index else { return }
+        lookingForBars = true
+        let url = self.url, duration = media.duration
+        Task.detached(priority: .utility) { [weak self] in
+            let area = BlackBars.detect(url: url, streamIndex: index, duration: duration) ?? BlackBars.full
+            await MainActor.run {
+                guard let self else { return }
+                self.lookingForBars = false
+                self.pictureArea = area
+                Log.video.notice("Picture area: \(NSStringFromRect(area), privacy: .public)")
+                if announce, self.zoomToFill {
+                    self.showToast(area == BlackBars.full ? "Zoom to Fill: no black bars in this video" : "Zoom to Fill: On")
+                }
+            }
+        }
     }
 
     func setSpeed(_ value: Float) {
@@ -434,6 +470,13 @@ final class PlaybackController {
             subtitleTracks = media.subtitles.tracks
             selectedSubtitleID = media.defaultSubtitleID
             audioTracks = media.info.audioStreams
+            if zoomToFill { findBlackBars(announce: false) }
+            releaseBadges = ReleaseBadges.badges(fileName: url.lastPathComponent, info: media.info)
+            let title = movieTitle
+            Task { [weak self] in
+                let facts = await IMDbRatings.facts(for: title)
+                self?.facts = facts
+            }
             selectedAudioIndex = media.audioStream?.index
             updateAudioRoute()
             applySubtitlePreference()
