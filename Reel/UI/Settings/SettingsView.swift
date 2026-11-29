@@ -117,6 +117,7 @@ struct SettingsSearchItem: Identifiable, Hashable {
         .init(title: "Seek step", pane: .controls, extra: "seconds swipe jump"),
         .init(title: "Scroll to change volume", pane: .controls, extra: "wheel louder quieter"),
         .init(title: "Click to play or pause", pane: .controls, extra: "mouse pause"),
+        .init(title: "Picture size: fit, fill or stretch", pane: .controls, extra: "zoom crop aspect ratio scale black bars"),
         .init(title: "Keyboard shortcuts", pane: .controls, extra: "arrow keys"),
         .init(title: "Version", pane: .about),
     ]
@@ -175,7 +176,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: "Choose how surround sound is played on your headphones and speakers."
         case .subtitles: "Change the size, background and position of text subtitles."
         case .downloads: "Find and download subtitles from OpenSubtitles.com."
-        case .controls: "Trackpad, Magic Mouse, mouse and keyboard controls in the player."
+        case .controls: "Picture size, and trackpad, Magic Mouse, mouse and keyboard controls in the player."
         case .about: "Version and build information."
         }
     }
@@ -186,7 +187,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .audio: "sound audio spatial atmos surround headphones speakers virtual output dolby"
         case .subtitles: "subtitles captions size background font text srt"
         case .downloads: "download opensubtitles api key account login language"
-        case .controls: "controls trackpad magic mouse swipe scroll volume click keyboard shortcuts seek"
+        case .controls: "controls trackpad magic mouse swipe scroll volume click keyboard shortcuts seek picture stretch fill zoom aspect"
         case .about: "about version"
         }
     }
@@ -444,6 +445,17 @@ struct ControlsSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                Picker("Picture size", selection: $settings.videoScaling) {
+                    ForEach(VideoScaling.allCases) { Text($0.label).tag($0) }
+                }
+                Text(settings.videoScaling.explanation).font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Picture")
+            } footer: {
+                Text("Change it while watching with the picture-size button in the control bar, or press Z.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 Toggle("Click the picture to play or pause", isOn: $settings.clickToPlayPause)
             } header: {
                 Text("Mouse")
@@ -455,6 +467,7 @@ struct ControlsSettingsView: View {
                 LabeledContent("← / →", value: "Back / forward 10 s")
                 LabeledContent("⇧← / ⇧→", value: "Back / forward 60 s")
                 LabeledContent("↑ / ↓", value: "Volume up / down")
+                LabeledContent("Z", value: "Fit / Fill / Stretch")
             }
         }
         .formStyle(.grouped)

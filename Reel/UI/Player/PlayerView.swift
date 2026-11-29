@@ -14,6 +14,7 @@ final class PlayerView: NSView {
     private var displayLink: CADisplayLink?
     private var lastPrune = Date()
     private var laidOutVideoSize: CGSize?
+    private var laidOutScaling: VideoScaling?
 
     init(controller: PlaybackController, ui: PlayerUIState) {
         self.controller = controller
@@ -62,7 +63,7 @@ final class PlayerView: NSView {
     }
 
     @objc private func displayRefresh() {
-        if laidOutVideoSize != controller.media?.displaySize { needsLayout = true }
+        if laidOutVideoSize != controller.media?.displaySize || laidOutScaling != controller.scaling { needsLayout = true }
         guard let subtitles = controller.subtitles else { return }
         let t = controller.preciseTime
         subtitleLayer.show(subtitles.activeCues(at: t), style: AppSettings.shared.subtitleStyle)
@@ -83,10 +84,13 @@ final class PlayerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         videoLayer.frame = bounds
+        let scaling = controller.scaling
+        if videoLayer.videoGravity != scaling.gravity { videoLayer.videoGravity = scaling.gravity }
         CATransaction.commit()
         subtitleLayer.contentsScale = window?.backingScaleFactor ?? 2
-        subtitleLayer.layout(in: bounds, videoSize: controller.media?.displaySize)
+        subtitleLayer.layout(in: bounds, videoSize: scaling.subtitleVideoSize(controller.media?.displaySize))
         laidOutVideoSize = controller.media?.displaySize
+        laidOutScaling = scaling
     }
 
     override func updateTrackingAreas() {

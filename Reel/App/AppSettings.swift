@@ -51,6 +51,11 @@ final class AppSettings {
         didSet { defaults.set(clickToPlayPause, forKey: Keys.clickToPlayPause) }
     }
 
+    /// Fit, fill or stretch the picture (changed from the player too; used for every video).
+    var videoScaling: VideoScaling {
+        didSet { defaults.set(videoScaling.rawValue, forKey: Keys.videoScaling) }
+    }
+
     // MARK: Audio
 
     /// Posted (on main) when anything that decides the audio path changes: the sound mode, room
@@ -118,6 +123,7 @@ final class AppSettings {
         static let swipeSeekStep = "controls.swipeSeekStep"
         static let scrollForVolume = "controls.scrollForVolume"
         static let clickToPlayPause = "controls.clickToPlayPause"
+        static let videoScaling = "video.scaling"
     }
 
     private init() {
@@ -129,6 +135,7 @@ final class AppSettings {
         swipeSeekStep = d.object(forKey: Keys.swipeSeekStep) as? Int ?? 10
         scrollForVolume = d.object(forKey: Keys.scrollForVolume) as? Bool ?? true
         clickToPlayPause = d.bool(forKey: Keys.clickToPlayPause)
+        videoScaling = VideoScaling(rawValue: d.string(forKey: Keys.videoScaling) ?? "") ?? .fit
         audioMode = AudioMode(rawValue: d.string(forKey: Keys.audioMode) ?? "") ?? .auto
         virtualSurroundRoom = d.bool(forKey: Keys.virtualSurroundRoom)
         rememberedDevices = d.data(forKey: Keys.rememberedDevices)

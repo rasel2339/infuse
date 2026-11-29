@@ -159,6 +159,7 @@ private struct ControlBar: View {
                 AudioMenu(controller: controller)
                 SubtitleMenu(controller: controller, ui: ui)
                 SpeedMenu(controller: controller)
+                ScalingMenu(controller: controller)
                 VolumeControl(controller: controller)
 
                 if ui.pictureInPictureSupported {
@@ -312,6 +313,33 @@ private struct SubtitleMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Subtitles (S)")
+    }
+}
+
+/// Fit / Fill / Stretch.
+private struct ScalingMenu: View {
+    let controller: PlaybackController
+
+    var body: some View {
+        Menu {
+            ForEach(VideoScaling.allCases) { scaling in
+                Button {
+                    controller.setScaling(scaling)
+                } label: {
+                    if scaling == controller.scaling {
+                        Label(scaling.label, systemImage: "checkmark")
+                    } else {
+                        Text(scaling.label)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: controller.scaling.symbol).font(.title3)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Picture size: \(controller.scaling.label) (Z)")
     }
 }
 

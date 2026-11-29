@@ -89,7 +89,7 @@ final class PlaybackController {
         self.history = history
         self.preferences = preferences
         let layer = AVSampleBufferDisplayLayer()
-        layer.videoGravity = .resizeAspect
+        layer.videoGravity = AppSettings.shared.videoScaling.gravity
         layer.backgroundColor = CGColor(gray: 0, alpha: 1)
         videoLayer = layer
         engine = PlaybackEngine(url: url, videoLayer: layer)
@@ -168,6 +168,14 @@ final class PlaybackController {
         let t = clamp(seconds)
         scrubPosition = nil
         seek(to: t)
+    }
+
+    /// Fit / fill / stretch, as set in the player or Settings.
+    var scaling: VideoScaling { AppSettings.shared.videoScaling }
+
+    func setScaling(_ value: VideoScaling) {
+        AppSettings.shared.videoScaling = value
+        showToast("Picture: \(value.label)")
     }
 
     func setSpeed(_ value: Float) {
