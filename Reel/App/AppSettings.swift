@@ -46,6 +46,10 @@ final class AppSettings {
     var scrollForVolume: Bool {
         didSet { defaults.set(scrollForVolume, forKey: Keys.scrollForVolume) }
     }
+    /// Single-click on the picture plays/pauses (off by default; double-click is full screen).
+    var clickToPlayPause: Bool {
+        didSet { defaults.set(clickToPlayPause, forKey: Keys.clickToPlayPause) }
+    }
 
     // MARK: Audio
 
@@ -113,6 +117,7 @@ final class AppSettings {
         static let swipeToSeek = "controls.swipeToSeek"
         static let swipeSeekStep = "controls.swipeSeekStep"
         static let scrollForVolume = "controls.scrollForVolume"
+        static let clickToPlayPause = "controls.clickToPlayPause"
     }
 
     private init() {
@@ -123,6 +128,7 @@ final class AppSettings {
         swipeToSeek = d.object(forKey: Keys.swipeToSeek) as? Bool ?? true
         swipeSeekStep = d.object(forKey: Keys.swipeSeekStep) as? Int ?? 10
         scrollForVolume = d.object(forKey: Keys.scrollForVolume) as? Bool ?? true
+        clickToPlayPause = d.bool(forKey: Keys.clickToPlayPause)
         audioMode = AudioMode(rawValue: d.string(forKey: Keys.audioMode) ?? "") ?? .auto
         virtualSurroundRoom = d.bool(forKey: Keys.virtualSurroundRoom)
         rememberedDevices = d.data(forKey: Keys.rememberedDevices)

@@ -1,7 +1,7 @@
 import AppKit
 
-/// Tells a press on the video apart: drag it to move the window, click to play/pause,
-/// double-click for full screen.
+/// Tells a press on the video apart: drag it to move the window, double-click for full screen,
+/// and (if turned on in Settings) click to play/pause.
 struct ClickDragTracker {
     enum Action: Equatable {
         case none
@@ -85,6 +85,11 @@ final class VideoMouseHandler {
         singleClick?.cancel()
         if count >= 2 {
             ui.toggleFullScreen?()
+            return
+        }
+        // A single click does nothing unless "Click to play or pause" is on in Settings › Controls.
+        guard AppSettings.shared.clickToPlayPause else {
+            ui.onActivity?()
             return
         }
         // Wait out the double-click time so a double-click doesn't also pause.

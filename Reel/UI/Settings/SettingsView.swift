@@ -138,6 +138,14 @@ struct ControlsSettingsView: View {
                 Text("Swipe with two fingers on a trackpad or one finger on a Magic Mouse. Swipe right to go forward, left to go back; a longer swipe jumps further. The seek bar shows where you'll land, and the jump happens when you lift your fingers. Scroll up for louder, down for quieter; a mouse wheel works too.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section {
+                Toggle("Click the picture to play or pause", isOn: $settings.clickToPlayPause)
+            } header: {
+                Text("Mouse")
+            } footer: {
+                Text("Drag the picture to move the window; double-click for full screen. Space, or the button in the control bar, always plays and pauses.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Keyboard") {
                 LabeledContent("← / →", value: "Back / forward 10 s")
                 LabeledContent("⇧← / ⇧→", value: "Back / forward 60 s")
