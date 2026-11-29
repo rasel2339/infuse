@@ -1,18 +1,312 @@
 import SwiftUI
 
-/// Reel › Settings… (⌘,)
+/// Video player › Settings… (⌘,), laid out like macOS System Settings: a sidebar of panes
+/// with coloured icons, a search field, and grouped forms on the right.
 struct SettingsView: View {
+    @Bindable private var nav = SettingsNavigator.shared
+    @State private var search = ""
+    @FocusState private var searchFocused: Bool
+
+    private var results: [SettingsSearchItem] { SettingsSearchItem.matching(search) }
+
     var body: some View {
-        TabView {
-            AudioSettingsView()
-                .tabItem { Label("Audio", systemImage: "headphones") }
-            SubtitleSettingsView()
-                .tabItem { Label("Subtitles", systemImage: "captions.bubble") }
-            ControlsSettingsView()
-                .tabItem { Label("Controls", systemImage: "hand.draw") }
+        NavigationSplitView {
+            List(selection: $nav.selection) {
+                ForEach(SettingsPane.groups, id: \.self) { group in
+                    let panes = group.filter { $0.matches(search) }
+                    if !panes.isEmpty {
+                        Section {
+                            ForEach(panes) { pane in
+                                NavigationLink(value: pane) {
+                                    Label { Text(pane.title) } icon: { SettingsIcon(pane: pane, size: 22) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !results.isEmpty {
+                    Section("Settings") {
+                        ForEach(results) { item in
+                            Button { nav.pane = item.pane } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.title).lineLimit(2)
+                                        Text(item.pane.title).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } icon: { SettingsIcon(pane: item.pane, size: 22) }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if !search.isEmpty && results.isEmpty && !SettingsPane.allCases.contains(where: { $0.matches(search) }) {
+                    Text("No Results").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.top, 20)
+                }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .top, spacing: 0) { searchField }
+            .navigationSplitViewColumnWidth(230)
+            .toolbar(removing: .sidebarToggle)
+            .onChange(of: search) {
+                // Like System Settings: show the first pane that matches.
+                let first = SettingsPane.allCases.first { $0.matches(search) } ?? results.first?.pane
+                if let first, !nav.pane.matches(search), !results.contains(where: { $0.pane == nav.pane }) {
+                    nav.pane = first
+                }
+            }
+        } detail: {
+            nav.pane.content
+                .navigationTitle(nav.pane.title)
         }
-        .frame(width: 500)
-        .padding(20)
+        .frame(width: 735, height: 560)
+        .background {
+            // ⌘F puts the cursor in the search field.
+            Button("Search") { searchFocused = true }
+                .keyboardShortcut("f")
+                .hidden()
+        }
+    }
+
+    /// A rounded search field at the top of the sidebar, as in System Settings.
+    private var searchField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search", text: $search)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onExitCommand { search = "" }
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+    }
+}
+
+/// One setting that search can find, and the pane it lives in.
+struct SettingsSearchItem: Identifiable, Hashable {
+    let title: String
+    let pane: SettingsPane
+    var extra: String = ""
+    var id: String { pane.rawValue + "/" + title }
+
+    static let all: [SettingsSearchItem] = [
+        .init(title: "Sound mode", pane: .audio, extra: "spatial audio atmos passthrough stereo"),
+        .init(title: "Output device", pane: .audio, extra: "headphones airpods speakers"),
+        .init(title: "Virtual Surround room ambience", pane: .audio, extra: "reverb hrtf"),
+        .init(title: "Remembered headphones", pane: .audio, extra: "forget airpods"),
+        .init(title: "Subtitle size", pane: .subtitles, extra: "font bigger smaller text"),
+        .init(title: "Subtitle background", pane: .subtitles, extra: "box shadow outline"),
+        .init(title: "Raise subtitles from bottom", pane: .subtitles, extra: "position offset"),
+        .init(title: "Reset subtitle style", pane: .subtitles, extra: "defaults"),
+        .init(title: "OpenSubtitles API key", pane: .downloads, extra: "key consumer"),
+        .init(title: "OpenSubtitles username and password", pane: .downloads, extra: "login account"),
+        .init(title: "Preferred subtitle language", pane: .downloads, extra: "english hindi bengali"),
+        .init(title: "Test connection", pane: .downloads),
+        .init(title: "Swipe to go back or forward", pane: .controls, extra: "seek skip trackpad magic mouse gesture"),
+        .init(title: "Seek step", pane: .controls, extra: "seconds swipe jump"),
+        .init(title: "Scroll to change volume", pane: .controls, extra: "wheel louder quieter"),
+        .init(title: "Click to play or pause", pane: .controls, extra: "mouse pause"),
+        .init(title: "Keyboard shortcuts", pane: .controls, extra: "arrow keys"),
+        .init(title: "Version", pane: .about),
+    ]
+
+    /// Settings whose name or keywords contain every word of the query.
+    static func matching(_ query: String) -> [SettingsSearchItem] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return [] }
+        return all.filter { item in
+            let haystack = "\(item.title) \(item.extra)".lowercased()
+            return words.allSatisfy { haystack.contains($0) }
+        }
+    }
+}
+
+/// The settings panes, in sidebar order.
+enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
+    case audio, subtitles, downloads, controls, about
+
+    var id: String { rawValue }
+
+    static let groups: [[SettingsPane]] = [[.audio, .subtitles, .downloads], [.controls], [.about]]
+
+    var title: String {
+        switch self {
+        case .audio: "Sound"
+        case .subtitles: "Subtitles"
+        case .downloads: "Subtitle Downloads"
+        case .controls: "Controls"
+        case .about: "About"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .audio: "speaker.wave.3.fill"
+        case .subtitles: "captions.bubble.fill"
+        case .downloads: "arrow.down.circle.fill"
+        case .controls: "hand.point.up.left.fill"
+        case .about: "info.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .audio: .pink
+        case .subtitles: .blue
+        case .downloads: .green
+        case .controls: .indigo
+        case .about: .gray
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .audio: "Choose how surround sound is played on your headphones and speakers."
+        case .subtitles: "Change the size, background and position of text subtitles."
+        case .downloads: "Find and download subtitles from OpenSubtitles.com."
+        case .controls: "Trackpad, Magic Mouse, mouse and keyboard controls in the player."
+        case .about: "Version and build information."
+        }
+    }
+
+    /// Words a search can find this pane by.
+    private var keywords: String {
+        switch self {
+        case .audio: "sound audio spatial atmos surround headphones speakers virtual output dolby"
+        case .subtitles: "subtitles captions size background font text srt"
+        case .downloads: "download opensubtitles api key account login language"
+        case .controls: "controls trackpad magic mouse swipe scroll volume click keyboard shortcuts seek"
+        case .about: "about version"
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return true }
+        return title.localizedCaseInsensitiveContains(q) || keywords.localizedCaseInsensitiveContains(q)
+    }
+
+    @MainActor @ViewBuilder var content: some View {
+        switch self {
+        case .audio: AudioSettingsView()
+        case .subtitles: SubtitleSettingsView()
+        case .downloads: SubtitleDownloadSettingsView()
+        case .controls: ControlsSettingsView()
+        case .about: AboutSettingsView()
+        }
+    }
+}
+
+/// Which pane the Settings window shows; set before opening it to jump to a pane.
+@MainActor
+@Observable
+final class SettingsNavigator {
+    static let shared = SettingsNavigator()
+
+    var pane: SettingsPane {
+        didSet { UserDefaults.standard.set(pane.rawValue, forKey: "settings.pane") }
+    }
+    /// The sidebar's selection; never empty.
+    var selection: SettingsPane? {
+        get { pane }
+        set { if let newValue { pane = newValue } }
+    }
+
+    private init() {
+        pane = UserDefaults.standard.string(forKey: "settings.pane").flatMap(SettingsPane.init) ?? .audio
+    }
+}
+
+/// Opens Settings, optionally at a given pane.
+struct OpenSettingsButton<LabelView: View>: View {
+    @Environment(\.openSettings) private var openSettings
+    private let pane: SettingsPane?
+    private let label: LabelView
+
+    init(_ pane: SettingsPane? = nil, @ViewBuilder label: () -> LabelView) {
+        self.pane = pane
+        self.label = label()
+    }
+
+    var body: some View {
+        Button {
+            if let pane { SettingsNavigator.shared.pane = pane }
+            openSettings()
+        } label: { label }
+    }
+}
+
+/// The white symbol on a coloured rounded square, as in System Settings.
+struct SettingsIcon: View {
+    let pane: SettingsPane
+    var size: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+            .fill(pane.color.gradient)
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: pane.symbol)
+                    .font(.system(size: size * 0.55, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+    }
+}
+
+/// The big icon, title and one-line summary at the top of a pane.
+struct SettingsHeader: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        Section {
+            VStack(spacing: 8) {
+                SettingsIcon(pane: pane, size: 56)
+                Text(pane.title).font(.title2.bold())
+                Text(pane.summary)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+struct AboutSettingsView: View {
+    private var info: [String: Any] { Bundle.main.infoDictionary ?? [:] }
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
+                    Text("Video player").font(.title2.bold())
+                    Text("Version \(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))")
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            Section {
+                LabeledContent("Video decoding", value: "Hardware (VideoToolbox)")
+                LabeledContent("HDR", value: "HDR10, HLG, Dolby Vision")
+                LabeledContent("Audio", value: "Apple Spatial Audio, Virtual Surround")
+                LabeledContent("File reading", value: "FFmpeg")
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -21,6 +315,7 @@ struct SubtitleSettingsView: View {
 
     var body: some View {
         Form {
+            SettingsHeader(pane: .subtitles)
             Section {
                 LabeledContent("Size") {
                     HStack {
@@ -50,6 +345,15 @@ struct SubtitleSettingsView: View {
                     settings.subtitleBottomOffset = 0
                 }
             }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct SubtitleDownloadSettingsView: View {
+    var body: some View {
+        Form {
+            SettingsHeader(pane: .downloads)
             OpenSubtitlesSettings()
         }
         .formStyle(.grouped)
@@ -79,7 +383,7 @@ private struct OpenSubtitlesSettings: View {
                 if let check { Text(check).font(.caption).foregroundStyle(.secondary) }
             }
         } header: {
-            Text("Download subtitles (OpenSubtitles.com)")
+            Text("OpenSubtitles.com account")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Every app needs its own free API key: sign up at opensubtitles.com, open your profile › API consumers, create one and paste its key here. Without logging in you get a few downloads a day; with a free account you get more. The key and password are kept in your keychain.")
@@ -123,6 +427,7 @@ struct ControlsSettingsView: View {
 
     var body: some View {
         Form {
+            SettingsHeader(pane: .controls)
             Section {
                 Toggle("Swipe left or right to go back or forward", isOn: $settings.swipeToSeek)
                 Picker("Each step", selection: $settings.swipeSeekStep) {
@@ -162,6 +467,7 @@ struct AudioSettingsView: View {
 
     var body: some View {
         Form {
+            SettingsHeader(pane: .audio)
             Section {
                 Picker("Sound", selection: $settings.audioMode) {
                     ForEach(AudioMode.allCases) { Text($0.label).tag($0) }

@@ -109,7 +109,7 @@ struct SubtitleDownloadView: View {
             }
 
             HStack {
-                SettingsLink { Text("Account Settings…") }
+                OpenSettingsButton(.downloads) { Text("Account Settings…") }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -123,7 +123,7 @@ struct SubtitleDownloadView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("An OpenSubtitles API key is needed", systemImage: "key")
                 .font(.headline)
-            Text("OpenSubtitles asks every app to use a free API key. Create an account at opensubtitles.com, add an API consumer under your profile, and paste its key in Settings › Subtitles. Logging in there too raises your daily download limit.")
+            Text("OpenSubtitles asks every app to use a free API key. Create an account at opensubtitles.com, add an API consumer under your profile, and paste its key in Settings › Subtitle Downloads. Logging in there too raises your daily download limit.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Link("Open opensubtitles.com", destination: URL(string: "https://www.opensubtitles.com/en/consumers")!)

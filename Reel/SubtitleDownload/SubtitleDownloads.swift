@@ -87,7 +87,7 @@ enum SubtitleDownloads {
     static func client() async throws -> OpenSubtitlesClient {
         let key = apiKey
         guard !key.isEmpty else {
-            throw OpenSubtitlesClient.APIError(status: 0, message: "Add your OpenSubtitles API key in Settings › Subtitles first.")
+            throw OpenSubtitlesClient.APIError(status: 0, message: "Add your OpenSubtitles API key in Settings › Subtitle Downloads first.")
         }
         if let session { return session }
         var client = OpenSubtitlesClient(apiKey: key)

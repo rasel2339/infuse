@@ -136,7 +136,7 @@ struct OpenSubtitlesClient: Sendable {
         let message: String
         switch status {
         case 401, 403:
-            message = serverMessage ?? "OpenSubtitles didn't accept the API key or login. Check them in Settings › Subtitles."
+            message = serverMessage ?? "OpenSubtitles didn't accept the API key or login. Check them in Settings › Subtitle Downloads."
         case 406, 429:
             message = serverMessage ?? "OpenSubtitles download limit reached. Try again later, or log in for a higher limit."
         default:

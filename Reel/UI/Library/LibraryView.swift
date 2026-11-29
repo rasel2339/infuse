@@ -83,8 +83,13 @@ struct LibraryView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Button { library.presentAddFolderPanel() } label: {
-                    Label("Add Folder…", systemImage: "plus")
+                HStack {
+                    Button { library.presentAddFolderPanel() } label: {
+                        Label("Add Folder…", systemImage: "plus")
+                    }
+                    Spacer()
+                    OpenSettingsButton { Image(systemName: "gearshape").font(.body) }
+                        .help("Settings (⌘,)")
                 }
                 .buttonStyle(.borderless)
             }

@@ -266,7 +266,7 @@ private struct AudioMenu: View {
                 }
             }
             Divider()
-            SettingsLink { Text("Audio Settings…") }
+            OpenSettingsButton(.audio) { Text("Audio Settings…") }
         } label: {
             Image(systemName: "waveform").font(.title3)
         }
@@ -303,7 +303,7 @@ private struct SubtitleMenu: View {
             }
             Divider()
             Button("Download Subtitles…") { ui.showSubtitleDownload = true }
-            SettingsLink { Text("Subtitle Style…") }
+            OpenSettingsButton(.subtitles) { Text("Subtitle Style…") }
         } label: {
             Image(systemName: controller.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
                 .font(.title3)
