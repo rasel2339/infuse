@@ -20,13 +20,20 @@ final class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
     static func open(_ url: URL, startAt: Double = 0, history: PlaybackHistory? = nil,
                      preferences: PlaybackController.Preferences = .init()) {
+        var wasFullScreen = false
+        var oldFrame: NSRect?
         if let existing = current {
+            wasFullScreen = existing.window?.styleMask.contains(.fullScreen) == true
+            oldFrame = existing.window?.frame
             existing.window?.close()   // windowWillClose tears the old one down
         }
         let wc = PlayerWindowController(url: url, history: history, preferences: preferences)
         current = wc
+        if let oldFrame, !wasFullScreen { wc.window?.setFrame(oldFrame, display: false) }
         wc.showWindow(nil)
         wc.window?.makeKeyAndOrderFront(nil)
+        // Going from one episode to the next stays in full screen.
+        if wasFullScreen { wc.window?.toggleFullScreen(nil) }
         wc.controller.open(startAt: startAt, autoplay: true)
     }
 

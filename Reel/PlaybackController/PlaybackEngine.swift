@@ -80,6 +80,7 @@ final class PlaybackEngine: @unchecked Sendable {
     /// How multichannel audio is rendered (Apple Spatial Audio, Virtual Surround, stereo).
     private var rendering: AudioRendering = .spatial
     private var virtualSurroundRoom = false
+    private var enhancement: SoundEnhancement = .off
 
     init(url: URL, videoLayer: AVSampleBufferDisplayLayer) {
         self.url = url
@@ -103,8 +104,12 @@ final class PlaybackEngine: @unchecked Sendable {
     // MARK: - Commands (thread-safe)
 
     /// - Parameter preferredAudioStream: the audio stream chosen for this file last time.
-    func open(startAt: Double, autoplay: Bool, preferredAudioStream: Int? = nil) {
-        queue.async { self.doOpen(startAt: startAt, autoplay: autoplay, preferredAudioStream: preferredAudioStream) }
+    func open(startAt: Double, autoplay: Bool, preferredAudioStream: Int? = nil,
+              languages: LanguagePreferences = .init(), keepSubtitleChoice: Bool = false) {
+        queue.async {
+            self.doOpen(startAt: startAt, autoplay: autoplay, preferredAudioStream: preferredAudioStream,
+                        languages: languages, keepSubtitleChoice: keepSubtitleChoice)
+        }
     }
 
     /// Switches to another audio track (restarts the audio path at the current position).
@@ -124,6 +129,17 @@ final class PlaybackEngine: @unchecked Sendable {
             guard !self.closed, let index = self.audioStreamIndex,
                   let stream = self.file?.info.audioStreams.first(where: { $0.index == index }) else { return }
             Log.audio.notice("Audio rendering → \(rendering.rawValue, privacy: .public)")
+            self.rebuildAudio(stream)
+        }
+    }
+
+    /// Clear Dialogue / Night Mode / Louder; rebuilds the audio path at the current position.
+    func setEnhancement(_ value: SoundEnhancement) {
+        queue.async {
+            guard value != self.enhancement else { return }
+            self.enhancement = value
+            guard !self.closed, let index = self.audioStreamIndex,
+                  let stream = self.file?.info.audioStreams.first(where: { $0.index == index }) else { return }
             self.rebuildAudio(stream)
         }
     }
@@ -167,7 +183,8 @@ final class PlaybackEngine: @unchecked Sendable {
 
     // MARK: - Open
 
-    private func doOpen(startAt: Double, autoplay: Bool, preferredAudioStream: Int?) {
+    private func doOpen(startAt: Double, autoplay: Bool, preferredAudioStream: Int?,
+                        languages: LanguagePreferences, keepSubtitleChoice: Bool) {
         do {
             let file = try MediaFile(url: url, useCustomIO: true)
             self.file = file
@@ -178,6 +195,7 @@ final class PlaybackEngine: @unchecked Sendable {
 
             let videoStream = TrackSelector.video(in: info)
             let audioStream = preferredAudioStream.flatMap { p in info.audioStreams.first { $0.index == p } }
+                ?? languages.audio(in: info.audioStreams).map { TrackSelector.richest(sameLanguageAs: $0, in: info) }
                 ?? TrackSelector.audio(in: info)
             var active = Set<Int>()
             let demuxer = Demuxer(file: file)
@@ -230,7 +248,9 @@ final class PlaybackEngine: @unchecked Sendable {
             activeStreams = active
             subtitles.attach(demuxer)
             subtitles.loadExternal(for: url)
-            let defaultSubtitle = SubtitleSelector.defaultTrack(subtitles.tracks, audioLanguage: audioStream?.language)
+            let suggested = SubtitleSelector.defaultTrack(subtitles.tracks, audioLanguage: audioStream?.language)
+            let defaultSubtitle = keepSubtitleChoice ? suggested
+                : languages.subtitle(subtitles.tracks, audioLanguage: audioStream?.language, fallback: suggested)
             subtitles.select(defaultSubtitle?.id)
             demuxer.onEvent = { [weak self] event in self?.queue.async { self?.handle(event) } }
 
@@ -286,14 +306,15 @@ final class PlaybackEngine: @unchecked Sendable {
         audioRenderer.allowedAudioSpatializationFormats = rendering == .spatial ? .monoStereoAndMultichannel : []
         let spatialNote = rendering == .spatial ? "Apple Spatial Audio" : "no spatial processing"
 
-        if processor == nil, AudioFormatFactory.supportsPassthrough(codecID: par.codec_id) {
+        if processor == nil, enhancement == .off, AudioFormatFactory.supportsPassthrough(codecID: par.codec_id) {
             let feeder = PassthroughAudioFeeder(renderer: audioRenderer, packets: packets, codecpar: par, timing: timing)
             wire(feeder)
             audioFeeder = feeder
             audioPath = "\(format) · decoded by macOS · \(spatialNote)"
         } else {
             let feeder = try PCMAudioFeeder(renderer: audioRenderer, packets: packets, stream: st,
-                                            timing: timing, label: format, processor: processor)
+                                            timing: timing, label: format, processor: processor,
+                                            enhancement: enhancement)
             wire(feeder)
             audioFeeder = feeder
             if let processor {
@@ -303,6 +324,7 @@ final class PlaybackEngine: @unchecked Sendable {
                 let pcm = multichannel ? "multichannel PCM" : "PCM"
                 audioPath = "\(format) · decoded by FFmpeg\(bed) → \(pcm) · \(spatialNote)"
             }
+            if enhancement != .off { audioPath = (audioPath ?? "") + " · \(enhancement.label)" }
         }
         audioStreamIndex = a.index
     }
@@ -591,6 +613,15 @@ enum TrackSelector {
     /// The default (or first) audio track — except that a default TrueHD Atmos track is swapped
     /// for an E-AC-3 Atmos track in the same language when the file has one: macOS renders the
     /// E-AC-3 Atmos objects for Spatial Audio, while FFmpeg only decodes TrueHD's 7.1 bed.
+    /// Prefers E-AC-3 Atmos over TrueHD Atmos in the same language (as `audio(in:)` does).
+    static func richest(sameLanguageAs s: StreamInfo, in info: MediaInfo) -> StreamInfo {
+        if s.codecName == "truehd", s.audio?.isAtmos == true,
+           let eac3 = info.audioStreams.first(where: { $0.codecName == "eac3" && $0.audio?.isAtmos == true && $0.language == s.language }) {
+            return eac3
+        }
+        return s
+    }
+
     static func audio(in info: MediaInfo) -> StreamInfo? {
         guard let primary = info.primaryAudio else { return nil }
         if primary.codecName == "truehd", primary.audio?.isAtmos == true,

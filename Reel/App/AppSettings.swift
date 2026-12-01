@@ -56,6 +56,31 @@ final class AppSettings {
     var zoomToFill: Bool {
         didSet { defaults.set(zoomToFill, forKey: Keys.zoomToFill) }
     }
+    /// Preferred audio and subtitle languages for films without a remembered choice.
+    var preferredAudioLanguage: String {
+        didSet { defaults.set(preferredAudioLanguage, forKey: Keys.preferredAudioLanguage) }
+    }
+    var subtitleMode: LanguagePreferences.SubtitleMode {
+        didSet { defaults.set(subtitleMode.rawValue, forKey: Keys.subtitleMode) }
+    }
+    var preferredSubtitleLanguage: String {
+        didSet { defaults.set(preferredSubtitleLanguage, forKey: Keys.preferredSubtitleLanguage) }
+    }
+    var languagePreferences: LanguagePreferences {
+        LanguagePreferences(audioLanguage: LanguagePreferences.normalize(preferredAudioLanguage),
+                            subtitleMode: subtitleMode,
+                            subtitleLanguage: LanguagePreferences.normalize(preferredSubtitleLanguage))
+    }
+
+    /// Clear Dialogue / Night Mode / Louder (kept until turned off).
+    var soundEnhancement: SoundEnhancement {
+        didSet { defaults.set(soundEnhancement.rawValue, forKey: Keys.soundEnhancement) }
+    }
+
+    /// Start the next episode a few seconds after one ends.
+    var autoplayNextEpisode: Bool {
+        didSet { defaults.set(autoplayNextEpisode, forKey: Keys.autoplayNextEpisode) }
+    }
     /// IMDb rating, genre and release tags ("1080p", "DD+ 5.1", "Netflix") under the title.
     var showMovieInfo: Bool {
         didSet { defaults.set(showMovieInfo, forKey: Keys.showMovieInfo) }
@@ -130,6 +155,11 @@ final class AppSettings {
         static let clickToPlayPause = "controls.clickToPlayPause"
         static let zoomToFill = "video.zoomToFill"
         static let showMovieInfo = "player.showMovieInfo"
+        static let autoplayNextEpisode = "player.autoplayNextEpisode"
+        static let soundEnhancement = "audio.enhancement"
+        static let preferredAudioLanguage = "languages.audio"
+        static let subtitleMode = "languages.subtitleMode"
+        static let preferredSubtitleLanguage = "languages.subtitles"
     }
 
     private init() {
@@ -143,6 +173,11 @@ final class AppSettings {
         clickToPlayPause = d.bool(forKey: Keys.clickToPlayPause)
         zoomToFill = d.bool(forKey: Keys.zoomToFill)
         showMovieInfo = d.object(forKey: Keys.showMovieInfo) as? Bool ?? true
+        autoplayNextEpisode = d.object(forKey: Keys.autoplayNextEpisode) as? Bool ?? true
+        soundEnhancement = SoundEnhancement(rawValue: d.string(forKey: Keys.soundEnhancement) ?? "") ?? .off
+        preferredAudioLanguage = d.string(forKey: Keys.preferredAudioLanguage) ?? ""
+        subtitleMode = LanguagePreferences.SubtitleMode(rawValue: d.string(forKey: Keys.subtitleMode) ?? "") ?? .automatic
+        preferredSubtitleLanguage = d.string(forKey: Keys.preferredSubtitleLanguage) ?? "en"
         audioMode = AudioMode(rawValue: d.string(forKey: Keys.audioMode) ?? "") ?? .auto
         virtualSurroundRoom = d.bool(forKey: Keys.virtualSurroundRoom)
         rememberedDevices = d.data(forKey: Keys.rememberedDevices)

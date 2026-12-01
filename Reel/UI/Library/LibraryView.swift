@@ -1,8 +1,31 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case continueWatching, recent, all
+    case continueWatching, recent, all, movies, tvShows
     case folder(UUID)
+}
+
+/// Episodes of one series in the library, grouped by season.
+struct SeriesGroup: Identifiable, Hashable {
+    var id: String { key }
+    let key: String           // lower-cased series name
+    let name: String
+    let episodes: [MediaItem]
+
+    var seasons: [(season: Int, episodes: [MediaItem])] {
+        Dictionary(grouping: episodes) { SubtitleDownloadModel.season($0.movieTitle) ?? 0 }
+            .sorted { $0.key < $1.key }
+            .map { ($0.key, $0.value.sorted { ($0.movieTitle.episode ?? "") < ($1.movieTitle.episode ?? "") }) }
+    }
+
+    static func groups(_ items: [MediaItem]) -> [SeriesGroup] {
+        Dictionary(grouping: items.filter(\.isEpisode)) { $0.movieTitle.name.lowercased() }
+            .map { SeriesGroup(key: $0.key, name: $0.value[0].movieTitle.name, episodes: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func == (a: SeriesGroup, b: SeriesGroup) -> Bool { a.key == b.key && a.episodes == b.episodes }
+    func hash(into h: inout Hasher) { h.combine(key) }
 }
 
 /// The main window: library sidebar + list/grid of videos. Drop files anywhere to play them.
@@ -11,6 +34,7 @@ struct LibraryView: View {
     @Bindable private var library = LibraryStore.shared
     @State private var selection: SidebarItem? = .continueWatching
     @State private var search = ""
+    @State private var openSeries: String?
     @AppStorage("library.grid") private var gridLayout = false
 
     var body: some View {
@@ -36,6 +60,7 @@ struct LibraryView: View {
                     .disabled(library.folders.isEmpty)
             }
         }
+        .onChange(of: selection) { openSeries = nil }
         .dropDestination(for: URL.self) { urls, _ in
             let videos = urls.filter(SupportedMedia.isVideo)
             let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
@@ -59,6 +84,8 @@ struct LibraryView: View {
             }
             Section("Library") {
                 Label("All Videos", systemImage: "film.stack").tag(SidebarItem.all)
+                Label("Movies", systemImage: "film").tag(SidebarItem.movies)
+                Label("TV Shows", systemImage: "tv").tag(SidebarItem.tvShows)
                 ForEach(library.folders) { folder in
                     let offline = library.offlineFolders.contains(folder.id)
                     Label(folder.name, systemImage: offline ? "externaldrive.badge.xmark" : "folder")
@@ -115,9 +142,38 @@ struct LibraryView: View {
                 .id(model.historyVersion)
         case .all:
             itemsView(filtered(library.items), title: "All Videos")
+        case .movies:
+            itemsView(filtered(library.items.filter { !$0.isEpisode }), title: "Movies")
+        case .tvShows:
+            tvShows
         case .folder(let id):
             itemsView(filtered(library.items(in: id)),
                       title: library.folders.first { $0.id == id }?.name ?? "Folder")
+        }
+    }
+
+    @ViewBuilder private var tvShows: some View {
+        let groups = SeriesGroup.groups(filtered(library.items))
+        if let key = openSeries, let group = groups.first(where: { $0.key == key }) {
+            SeriesView(model: model, group: group) { openSeries = nil }
+                .navigationTitle(group.name)
+        } else if groups.isEmpty {
+            ContentUnavailableView("No TV shows", systemImage: "tv",
+                                   description: Text("Episodes named like “Show.Name.S01E02…” are gathered here by series."))
+                .navigationTitle("TV Shows")
+        } else {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20)], spacing: 22) {
+                    ForEach(groups) { group in
+                        PosterCard(title: MovieTitle(name: group.name, episode: "S00E00"),
+                                   caption: "\(group.seasons.count) season\(group.seasons.count == 1 ? "" : "s") · \(group.episodes.count) episode\(group.episodes.count == 1 ? "" : "s")",
+                                   heading: group.name, progress: nil)
+                            .onTapGesture { openSeries = group.key }
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("TV Shows")
         }
     }
 
@@ -145,12 +201,14 @@ struct LibraryView: View {
     private func filtered(_ items: [MediaItem]) -> [MediaItem] {
         let sorted = items.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         guard !search.isEmpty else { return sorted }
-        return sorted.filter { $0.title.localizedCaseInsensitiveContains(search) }
+        return sorted.filter {
+            $0.title.localizedCaseInsensitiveContains(search) || $0.fileName.localizedCaseInsensitiveContains(search)
+        }
     }
 
     private func filtered(_ entries: [HistoryEntry]) -> [HistoryEntry] {
         guard !search.isEmpty else { return entries }
-        return entries.filter { $0.title.localizedCaseInsensitiveContains(search) }
+        return entries.filter { $0.displayTitle.localizedCaseInsensitiveContains(search) }
     }
 }
 
@@ -174,6 +232,12 @@ private struct VideoTable: View {
                 .opacity(LibraryStore.shared.isAvailable(item) ? 1 : 0.4)
             }
             .width(min: 220, ideal: 380)
+            TableColumn("IMDb") { item in
+                if let rating = MovieInfoStore.shared.facts(for: item.movieTitle)?.rating {
+                    Label(rating, systemImage: "star.fill").labelStyle(RatingLabelStyle())
+                }
+            }
+            .width(60)
             TableColumn("Duration") { item in Text(Formatting.time(item.duration)).monospacedDigit() }
                 .width(70)
             TableColumn("Resolution") { item in Text(item.resolutionLabel ?? "—") }
@@ -199,12 +263,17 @@ private struct VideoGrid: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 18)], spacing: 18) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20)], spacing: 22) {
                 ForEach(items) { item in
-                    VideoCard(item: item, entry: model.history.entry(for: item.identity))
+                    let entry = model.history.entry(for: item.identity)
+                    PosterCard(title: item.movieTitle,
+                               caption: [item.movieTitle.subtitle, Formatting.time(item.duration)].compactMap { $0 }.joined(separator: " · "),
+                               heading: item.isEpisode ? item.movieTitle.name : item.movieTitle.title,
+                               progress: entry.flatMap { !$0.finished && $0.position > 30 ? $0.progress : nil })
                         .opacity(LibraryStore.shared.isAvailable(item) ? 1 : 0.4)
                         .onTapGesture(count: 2) { model.play(item.url) }
                         .contextMenu { ItemMenu(model: model, items: [item]) }
+                        .help(item.fileName)
                 }
             }
             .padding(20)
@@ -212,37 +281,134 @@ private struct VideoGrid: View {
     }
 }
 
-private struct VideoCard: View {
-    let item: MediaItem
-    let entry: HistoryEntry?
+/// A poster with the title, rating and a caption under it; a coloured placeholder until the
+/// poster arrives (or when there's no OMDb key).
+struct PosterCard: View {
+    let title: MovieTitle
+    let caption: String
+    let heading: String
+    let progress: Double?
+    private let store = MovieInfoStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(LinearGradient(colors: [.gray.opacity(0.35), .gray.opacity(0.15)], startPoint: .top, endPoint: .bottom))
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay {
-                        VStack(spacing: 2) {
-                            Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
-                            if let res = item.resolutionLabel { Text(res).font(.headline).foregroundStyle(.secondary) }
-                        }
+        let facts = store.facts(for: title)
+        VStack(alignment: .leading, spacing: 5) {
+            ZStack(alignment: .bottom) {
+                Group {
+                    if let image = store.poster(for: title) {
+                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Placeholder(name: heading)
                     }
-                if let entry, !entry.finished, entry.position > 30 {
+                }
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .clipped()
+                if let progress {
                     GeometryReader { g in
-                        Capsule().fill(.white.opacity(0.3)).frame(height: 4)
+                        Capsule().fill(.black.opacity(0.5)).frame(height: 4)
                             .overlay(alignment: .leading) {
-                                Capsule().fill(Color.accentColor).frame(width: g.size.width * entry.progress, height: 4)
+                                Capsule().fill(Color.accentColor).frame(width: g.size.width * progress, height: 4)
                             }
                     }
                     .frame(height: 4)
                     .padding(8)
                 }
             }
-            Text(item.title).font(.callout.weight(.medium)).lineLimit(2)
-            HStack(spacing: 6) {
-                Text(Formatting.time(item.duration)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                BadgeRow(item: item)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if let rating = facts?.rating {
+                    Label(rating, systemImage: "star.fill").labelStyle(RatingLabelStyle())
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(.black.opacity(0.7), in: Capsule())
+                        .foregroundStyle(.white)
+                        .padding(6)
+                }
+            }
+            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+            if !heading.isEmpty { Text(heading).font(.callout.weight(.medium)).lineLimit(2) }
+            if !caption.isEmpty {
+                Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+        .task(id: title.name + "\(title.year ?? 0)") { await store.load(title) }
+    }
+
+    private struct Placeholder: View {
+        let name: String
+        var body: some View {
+            let hue = Double(abs(name.hashValue % 360)) / 360
+            LinearGradient(colors: [Color(hue: hue, saturation: 0.45, brightness: 0.45),
+                                    Color(hue: hue, saturation: 0.55, brightness: 0.22)],
+                           startPoint: .top, endPoint: .bottom)
+                .overlay {
+                    Text(name).font(.headline).multilineTextAlignment(.center)
+                        .foregroundStyle(.white.opacity(0.9)).padding(10)
+                }
+        }
+    }
+}
+
+/// "★ 7.4" in IMDb yellow.
+struct RatingLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.foregroundStyle(Color(red: 0.96, green: 0.77, blue: 0.09)).font(.caption2)
+            configuration.title.font(.caption.weight(.semibold)).monospacedDigit()
+        }
+    }
+}
+
+/// One series: poster and plot, then its episodes season by season.
+private struct SeriesView: View {
+    let model: AppModel
+    let group: SeriesGroup
+    let back: () -> Void
+    private let store = MovieInfoStore.shared
+
+    var body: some View {
+        let title = MovieTitle(name: group.name, episode: "S00E00")
+        let facts = store.facts(for: title)
+        List {
+            HStack(alignment: .top, spacing: 18) {
+                PosterCard(title: title, caption: "", heading: "", progress: nil).frame(width: 130)
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { back() } label: { Label("TV Shows", systemImage: "chevron.left") }
+                        .buttonStyle(.link)
+                    Text(facts?.title ?? group.name).font(.largeTitle.bold())
+                    HStack(spacing: 8) {
+                        if let rating = facts?.rating { Label(rating, systemImage: "star.fill").labelStyle(RatingLabelStyle()) }
+                        if let year = facts?.year { Text(year).foregroundStyle(.secondary) }
+                        if let genre = facts?.genre { Text(genre).foregroundStyle(.secondary) }
+                    }
+                    if let plot = facts?.plot { Text(plot).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+            }
+            .padding(.vertical, 8)
+            ForEach(group.seasons, id: \.season) { season in
+                Section(season.season == 0 ? "Episodes" : "Season \(season.season)") {
+                    ForEach(season.episodes) { item in
+                        let entry = model.history.entry(for: item.identity)
+                        HStack(spacing: 10) {
+                            Image(systemName: entry?.finished == true ? "checkmark.circle.fill" : "play.circle")
+                                .foregroundStyle(entry?.finished == true ? .green : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.movieTitle.subtitle ?? item.title).lineLimit(1)
+                                if let entry, !entry.finished, entry.position > 30 {
+                                    ProgressView(value: entry.progress).frame(width: 120).controlSize(.mini)
+                                }
+                            }
+                            Spacer()
+                            BadgeRow(item: item)
+                            Text(Formatting.time(item.duration)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                        .opacity(LibraryStore.shared.isAvailable(item) ? 1 : 0.4)
+                        .onTapGesture(count: 2) { model.play(item.url) }
+                        .contextMenu { ItemMenu(model: model, items: [item]) }
+                    }
+                }
             }
         }
     }
@@ -318,10 +484,9 @@ private struct HistoryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.finished ? "checkmark.circle.fill" : "play.circle")
-                .font(.title2).foregroundStyle(entry.finished ? .green : .secondary)
+            SmallPoster(title: entry.movieTitle, finished: entry.finished)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.title).font(.body.weight(.medium)).lineLimit(1)
+                Text(entry.displayTitle).font(.body.weight(.medium)).lineLimit(1)
                 HStack(spacing: 8) {
                     if showProgress {
                         ProgressView(value: entry.progress).frame(width: 120).controlSize(.small)
@@ -356,5 +521,30 @@ private struct HideOnVideoLaunch: NSViewRepresentable {
             // SwiftUI may still bring it forward as launch finishes.
             DispatchQueue.main.async { window.orderOut(nil) }
         }
+    }
+}
+
+/// A small poster for history rows (falls back to a play symbol).
+private struct SmallPoster: View {
+    let title: MovieTitle
+    let finished: Bool
+    private let store = MovieInfoStore.shared
+
+    var body: some View {
+        Group {
+            if let image = store.poster(for: title) {
+                Image(nsImage: image).resizable().aspectRatio(2 / 3, contentMode: .fill)
+                    .frame(width: 34, height: 51)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(alignment: .bottomTrailing) {
+                        if finished { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).background(Circle().fill(.white)).font(.caption) }
+                    }
+            } else {
+                Image(systemName: finished ? "checkmark.circle.fill" : "play.circle")
+                    .font(.title2).foregroundStyle(finished ? .green : .secondary)
+                    .frame(width: 34)
+            }
+        }
+        .task(id: title.name) { await store.load(title) }
     }
 }

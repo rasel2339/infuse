@@ -101,10 +101,14 @@ final class PlaybackController {
     }
 
     func open(startAt: Double = 0, autoplay: Bool = true) {
+        subtitleDelay = SubtitleDelays.value(for: identity)
         wantsPlay = autoplay
         if startAt > 0 { resumedFrom = startAt }
         updateAudioRoute()      // queued before open, so the first audio path is already right
-        engine.open(startAt: startAt, autoplay: autoplay, preferredAudioStream: preferences.audioStreamIndex)
+        engine.setEnhancement(AppSettings.shared.soundEnhancement)
+        engine.open(startAt: startAt, autoplay: autoplay, preferredAudioStream: preferences.audioStreamIndex,
+                    languages: AppSettings.shared.languagePreferences,
+                    keepSubtitleChoice: preferences.subtitlesOff || preferences.subtitleTrackID != nil)
     }
 
     /// "Start Over" after an automatic resume.
@@ -168,6 +172,186 @@ final class PlaybackController {
         let t = clamp(seconds)
         scrubPosition = nil
         seek(to: t)
+    }
+
+    // MARK: Frames, chapters, sleep timer
+
+    @ObservationIgnored private var grabber: FrameGrabber?
+    @ObservationIgnored private var previews: [Int: CGImage] = [:]
+    var chapters: [Chapter] { media?.info.chapters ?? [] }
+
+    /// Seconds per seek-bar preview picture (nearby positions share one).
+    static let previewStep = 10.0
+
+    /// A small picture of the moment at `seconds` (cached; decoded in the background).
+    func preview(at seconds: Double) async -> CGImage? {
+        let bucket = Int(seconds / Self.previewStep)
+        if let cached = previews[bucket] { return cached }
+        guard let grabber else { return nil }
+        let image = await grabber.thumbnail(at: Double(bucket) * Self.previewStep + 1, width: 224)
+        if let image { previews[bucket] = image }
+        if previews.count > 400 { previews.removeAll() }
+        return image
+    }
+
+    func cachedPreview(at seconds: Double) -> CGImage? { previews[Int(seconds / Self.previewStep)] }
+
+    /// Saves the current frame to the Desktop (HDR kept as HEIC).
+    func takeScreenshot() {
+        guard let grabber else { return }
+        let t = preciseTime
+        let name = MediaItem.displayTitle(movieTitle)
+        showToast("Taking screenshot…")
+        Task {
+            do {
+                let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+                let file = try await grabber.screenshot(at: t, name: name, folder: desktop)
+                showToast("Screenshot saved to Desktop: \(file.lastPathComponent)")
+            } catch {
+                showToast("Screenshot failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    var currentChapter: Chapter? { chapters.last { $0.start <= currentTime + 0.5 } }
+
+    func nextChapter() {
+        guard let next = chapters.first(where: { $0.start > currentTime + 1 }) else { showToast("Last chapter"); return }
+        seek(to: next.start)
+        showToast(next.title ?? "Chapter \((chapters.firstIndex(of: next) ?? 0) + 1)")
+    }
+
+    func previousChapter() {
+        // Back to the start of this chapter, or the one before if we're near its start.
+        let starts = chapters.filter { $0.start < currentTime - 3 }
+        guard let prev = starts.last else { seek(to: 0); return }
+        seek(to: prev.start)
+        showToast(prev.title ?? "Chapter \((chapters.firstIndex(of: prev) ?? 0) + 1)")
+    }
+
+    func goToChapter(_ c: Chapter) { seek(to: c.start) }
+
+    enum SleepTimer: Equatable {
+        case minutes(Int), endOfVideo
+    }
+    /// When the sleep timer pauses playback (nil = off).
+    private(set) var sleepTimer: SleepTimer?
+    private(set) var sleepAt: Date?
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
+
+    func setSleepTimer(_ timer: SleepTimer?) {
+        sleepTask?.cancel()
+        sleepTimer = timer
+        sleepAt = nil
+        switch timer {
+        case nil:
+            showToast("Sleep timer off")
+        case .endOfVideo:
+            showToast("Will stop at the end of this video")
+        case .minutes(let m):
+            let at = Date().addingTimeInterval(Double(m) * 60)
+            sleepAt = at
+            showToast("Will pause in \(m) minutes")
+            sleepTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Double(m) * 60))
+                guard !Task.isCancelled, let self else { return }
+                if self.isPlaying { self.togglePlayPause() }
+                self.sleepTimer = nil
+                self.sleepAt = nil
+                self.showToast("Sleep timer: paused")
+            }
+        }
+    }
+
+    // MARK: Next episode and intro
+
+    /// The episode after this one, if it's on disk.
+    private(set) var nextEpisode: URL?
+    /// Seconds left before the next episode starts (counts down after the end).
+    private(set) var upNextCountdown: Int?
+    private(set) var upNextDismissed = false
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    /// Where this series' intro is (marked once with [ and ]).
+    private(set) var intro: ClosedRange<Double>?
+
+    var isEpisode: Bool { movieTitle.episode != nil }
+
+    /// Show "Up Next" in the last 25 seconds (the credits) and after the end.
+    var showUpNext: Bool {
+        guard nextEpisode != nil, !upNextDismissed, duration > 60 else { return false }
+        return status == .ended || duration - currentTime <= 25
+    }
+
+    var showSkipIntro: Bool {
+        guard let intro, status == .playing || status == .paused else { return false }
+        return currentTime >= intro.lowerBound && currentTime < intro.upperBound - 1
+    }
+
+    func skipIntro() {
+        guard let intro else { return }
+        seek(to: intro.upperBound)
+        showToast("Skipped intro")
+    }
+
+    func markIntroStart() {
+        guard isEpisode else { showToast("Intro marks are for TV episodes"); return }
+        Episodes.setIntro(series: movieTitle.name, start: currentTime, end: nil)
+        intro = Episodes.intro(series: movieTitle.name)
+        showToast("Intro starts at \(Formatting.time(currentTime)) — press ] where it ends")
+    }
+
+    func markIntroEnd() {
+        guard isEpisode else { showToast("Intro marks are for TV episodes"); return }
+        Episodes.setIntro(series: movieTitle.name, start: nil, end: currentTime)
+        intro = Episodes.intro(series: movieTitle.name)
+        showToast(intro == nil ? "Mark where the intro starts first ([)"
+                               : "Intro marked for every \(movieTitle.name) episode — Skip Intro will appear")
+    }
+
+    var soundEnhancement: SoundEnhancement { AppSettings.shared.soundEnhancement }
+
+    func setSoundEnhancement(_ value: SoundEnhancement) {
+        AppSettings.shared.soundEnhancement = value
+        engine.setEnhancement(value)
+        showToast(value == .off ? "Sound boost off" : "Sound: \(value.label)")
+    }
+
+    func clearIntro() {
+        Episodes.clearIntro(series: movieTitle.name)
+        intro = nil
+        showToast("Intro marks removed")
+    }
+
+    func playNextEpisode() {
+        guard let next = nextEpisode else { return }
+        countdownTask?.cancel()
+        AppModel.shared.play(next)
+    }
+
+    func dismissUpNext() {
+        countdownTask?.cancel()
+        upNextCountdown = nil
+        upNextDismissed = true
+    }
+
+    private func startUpNextCountdown() {
+        if sleepTimer == .endOfVideo {
+            sleepTimer = nil
+            upNextDismissed = true
+            showToast("Sleep timer: stopped at the end")
+            return
+        }
+        guard nextEpisode != nil, !upNextDismissed, AppSettings.shared.autoplayNextEpisode else { return }
+        countdownTask?.cancel()
+        countdownTask = Task { [weak self] in
+            for left in stride(from: 8, through: 1, by: -1) {
+                self?.upNextCountdown = left
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            self?.upNextCountdown = nil
+            self?.playNextEpisode()
+        }
     }
 
     /// IMDb rating and details (when an OMDb key is set), looked up once the file opens.
@@ -338,6 +522,20 @@ final class PlaybackController {
 
     // MARK: - Subtitles
 
+    /// Seconds to show subtitles later (+) or earlier (−) than the file says; remembered per file.
+    private(set) var subtitleDelay: Double = 0
+
+    func shiftSubtitles(by seconds: Double) {
+        setSubtitleDelay(((subtitleDelay + seconds) * 10).rounded() / 10)
+    }
+
+    func setSubtitleDelay(_ value: Double) {
+        subtitleDelay = value
+        SubtitleDelays.set(value, for: identity)
+        showToast(value == 0 ? "Subtitle timing: as in the file"
+                  : String(format: "Subtitles %.1f s %@", abs(value), value > 0 ? "later" : "earlier"))
+    }
+
     @ObservationIgnored private var userChoseSubtitles = false
 
     /// Re-applies the subtitle choice made for this file last time.
@@ -363,7 +561,11 @@ final class PlaybackController {
             applySubtitlePreference()
             return
         }
-        if selectedSubtitleID == nil, !userChoseSubtitles, let external = subtitleTracks.first(where: \.isExternal) {
+        let audioLanguage = audioTracks.first { $0.index == selectedAudioIndex }?.language
+        if selectedSubtitleID == nil, !userChoseSubtitles,
+           let external = subtitleTracks.first(where: {
+               $0.isExternal && AppSettings.shared.languagePreferences.autoSelectsExternal($0, audioLanguage: audioLanguage)
+           }) {
             selectedSubtitleID = external.id
             subtitles?.select(external.id)
         }
@@ -413,6 +615,8 @@ final class PlaybackController {
     }
 
     func close() {
+        sleepTask?.cancel()
+        countdownTask?.cancel()
         recordProgress(force: true)
         history?.saveNow()
         sleepAssertion.release()
@@ -472,6 +676,13 @@ final class PlaybackController {
             audioTracks = media.info.audioStreams
             if zoomToFill { findBlackBars(announce: false) }
             releaseBadges = ReleaseBadges.badges(fileName: url.lastPathComponent, info: media.info)
+            if let v = media.videoStream, let details = v.video {
+                grabber = FrameGrabber(url: url, streamIndex: v.index, details: details)
+            }
+            if isEpisode {
+                intro = Episodes.intro(series: movieTitle.name)
+                nextEpisode = Episodes.next(after: url, in: Episodes.candidates(near: url))
+            }
             let title = movieTitle
             Task { [weak self] in
                 let facts = await IMDbRatings.facts(for: title)
@@ -499,6 +710,7 @@ final class PlaybackController {
             updateSleepAssertion()
             recordProgress(force: true)
             onTransportChange?()
+            startUpNextCountdown()
         case .failed(let message):
             status = .failed(message)
             isBuffering = false
@@ -517,5 +729,18 @@ final class PlaybackController {
 
     private func clamp(_ t: Double) -> Double {
         duration > 0 ? min(max(0, t), duration) : max(0, t)
+    }
+}
+
+/// Per-file subtitle timing fixes.
+enum SubtitleDelays {
+    private static let key = "subtitles.delays"
+    static func value(for identity: FileIdentity) -> Double {
+        (UserDefaults.standard.dictionary(forKey: key)?[identity.key] as? Double) ?? 0
+    }
+    static func set(_ value: Double, for identity: FileIdentity) {
+        var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        all[identity.key] = value == 0 ? nil : value
+        UserDefaults.standard.set(all, forKey: key)
     }
 }

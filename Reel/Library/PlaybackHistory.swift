@@ -47,6 +47,10 @@ struct HistoryEntry: Codable, Equatable, Sendable {
     var subtitleTrackID: String?
     var subtitlesOff: Bool?
 
+    var movieTitle: MovieTitle { MovieTitle(fileName: url.lastPathComponent) }
+    /// Clean title for display ("Sigma (2026)").
+    var displayTitle: String { MediaItem.displayTitle(movieTitle) }
+
     var progress: Double { duration > 0 ? min(1, max(0, position / duration)) : 0 }
     var remaining: Double { max(0, duration - position) }
 }

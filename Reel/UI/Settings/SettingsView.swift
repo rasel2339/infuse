@@ -109,6 +109,11 @@ struct SettingsSearchItem: Identifiable, Hashable {
         .init(title: "Subtitle background", pane: .subtitles, extra: "box shadow outline"),
         .init(title: "Raise subtitles from bottom", pane: .subtitles, extra: "position offset"),
         .init(title: "Reset subtitle style", pane: .subtitles, extra: "defaults"),
+        .init(title: "Show subtitles automatically", pane: .subtitles, extra: "language english foreign always off"),
+        .init(title: "Subtitle timing (G / H)", pane: .subtitles, extra: "delay sync offset early late"),
+        .init(title: "Preferred audio language", pane: .audio, extra: "hindi english dual audio track language"),
+        .init(title: "Sound boost: dialogue, night mode, louder", pane: .audio, extra: "volume boost compressor quiet loud voice"),
+        .init(title: "Play the next episode automatically", pane: .controls, extra: "autoplay up next series tv skip intro"),
         .init(title: "OpenSubtitles API key", pane: .downloads, extra: "key consumer"),
         .init(title: "OpenSubtitles username and password", pane: .downloads, extra: "login account"),
         .init(title: "Preferred subtitle language", pane: .downloads, extra: "english hindi bengali"),
@@ -405,6 +410,20 @@ struct SubtitleSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                Picker("Show subtitles", selection: $settings.subtitleMode) {
+                    ForEach(LanguagePreferences.SubtitleMode.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Subtitle language", selection: $settings.preferredSubtitleLanguage) {
+                    ForEach(SubtitleDownloads.languages, id: \.code) { Text($0.name).tag($0.code) }
+                }
+                .disabled(settings.subtitleMode == .automatic || settings.subtitleMode == .off)
+            } header: {
+                Text("Language")
+            } footer: {
+                Text("For films you haven't chosen subtitles for. “When the audio is in another language” shows them for a Tamil film but not an English one. Subtitles running early or late? Press G (earlier) or H (later) while watching; the fix is remembered for that file.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 Button("Reset to defaults") {
                     settings.subtitleScale = 1
                     settings.subtitleBackground = .none
@@ -518,6 +537,14 @@ struct ControlsSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                Toggle("Play the next episode automatically", isOn: $settings.autoplayNextEpisode)
+            } header: {
+                Text("TV shows")
+            } footer: {
+                Text("Near the end of an episode, “Up Next” offers the next one from the same folder or your library; after the credits it starts by itself. To skip a series' intro, press [ where the intro starts and ] where it ends once — every episode of that series then shows a Skip Intro button.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 Toggle("Click the picture to play or pause", isOn: $settings.clickToPlayPause)
             } header: {
                 Text("Mouse")
@@ -530,6 +557,12 @@ struct ControlsSettingsView: View {
                 LabeledContent("⇧← / ⇧→", value: "Back / forward 60 s")
                 LabeledContent("↑ / ↓", value: "Volume up / down")
                 LabeledContent("Z", value: "Zoom to Fill on / off")
+                LabeledContent("G / H", value: "Subtitles earlier / later (⇧ for 1 s)")
+                LabeledContent(", / .", value: "Previous / next chapter")
+                LabeledContent("N", value: "Next episode")
+                LabeledContent("[ / ]", value: "Mark where a series' intro starts / ends")
+                LabeledContent("P", value: "Screenshot to the Desktop")
+                LabeledContent("B", value: "Sound boost: off / dialogue / night / louder")
             }
         }
         .formStyle(.grouped)
@@ -551,6 +584,27 @@ struct AudioSettingsView: View {
                 Text(settings.audioMode.explanation)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section {
+                Picker("Preferred audio language", selection: $settings.preferredAudioLanguage) {
+                    Text("Automatic (the file's default)").tag("")
+                    Divider()
+                    ForEach(SubtitleDownloads.languages, id: \.code) { Text($0.name).tag($0.code) }
+                }
+            } footer: {
+                Text("Used for films you haven't picked a track for yet. Dual-audio releases then start in this language.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("Sound boost", selection: $settings.soundEnhancement) {
+                    ForEach(SoundEnhancement.allCases) { Text($0.label).tag($0) }
+                }
+                Text(settings.soundEnhancement.explanation).font(.caption).foregroundStyle(.secondary)
+            } footer: {
+                Text("Sound boost decodes the sound in Video player instead of macOS; Apple Spatial Audio still works for surround tracks. Also in the player's ⋯ menu, or press B.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Output") {

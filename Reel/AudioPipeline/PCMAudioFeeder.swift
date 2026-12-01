@@ -17,6 +17,8 @@ final class PCMAudioFeeder: AudioFeeding, @unchecked Sendable {
     private let codecLabel: String
     /// Virtual Surround / stereo downmix applied to multichannel audio (nil = pass on as is).
     private let processor: AudioChannelProcessor?
+    /// Clear Dialogue / Night Mode / Louder.
+    private let enhancer: AudioEnhancer?
     private let queue = DispatchQueue(label: "Reel.PCMAudioFeeder", qos: .userInitiated)
 
     // Feeder-queue state
@@ -45,7 +47,9 @@ final class PCMAudioFeeder: AudioFeeding, @unchecked Sendable {
     private(set) var formatDescriptionText = ""
 
     init(renderer: AVSampleBufferAudioRenderer, packets: PacketQueue, stream: UnsafeMutablePointer<AVStream>,
-         timing: StreamTimeConverter, label: String, processor: AudioChannelProcessor? = nil) throws {
+         timing: StreamTimeConverter, label: String, processor: AudioChannelProcessor? = nil,
+         enhancement: SoundEnhancement = .off) throws {
+        enhancer = enhancement == .off ? nil : AudioEnhancer(mode: enhancement)
         self.renderer = renderer
         self.packets = packets
         self.timing = timing
@@ -60,6 +64,7 @@ final class PCMAudioFeeder: AudioFeeding, @unchecked Sendable {
             self.playFrom = playFrom
             decoder.flush()
             processor?.reset()
+            enhancer?.reset()
             pending.removeAll(keepingCapacity: true)
             pendingStart = .invalid
             ready.removeAll()
@@ -179,9 +184,16 @@ final class PCMAudioFeeder: AudioFeeding, @unchecked Sendable {
         do {
             var samples = pending
             var speakers = pendingSpeakers
+            // Dialogue is boosted before any downmix, while the centre channel is still separate.
+            if let enhancer, enhancer.mode == .dialogue {
+                samples = enhancer.process(samples, speakers: speakers, sampleRate: pendingRate)
+            }
             if let processor, speakers.count > 2 {
-                samples = processor.process(pending, speakers: speakers, sampleRate: pendingRate)
+                samples = processor.process(samples, speakers: speakers, sampleRate: pendingRate)
                 speakers = [.frontLeft, .frontRight]
+            }
+            if let enhancer, enhancer.mode != .dialogue {
+                samples = enhancer.process(samples, speakers: speakers, sampleRate: pendingRate)
             }
             if formatKey == nil || formatKey!.rate != pendingRate || formatKey!.speakers != speakers {
                 let p = ChannelLayoutMapper.plan(for: speakers)

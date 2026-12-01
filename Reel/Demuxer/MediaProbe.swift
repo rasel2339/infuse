@@ -39,8 +39,23 @@ enum MediaProbe {
             duration: duration,
             bitRate: fc.bit_rate > 0 ? Int(fc.bit_rate) : nil,
             fileSize: fileSize,
-            streams: streams
+            streams: streams,
+            chapters: chapters(fc)
         )
+    }
+
+    static func chapters(_ fc: AVFormatContext) -> [Chapter] {
+        guard fc.nb_chapters > 0, let list = fc.chapters else { return [] }
+        let start = fc.start_time == ffNoPTS ? 0 : Double(fc.start_time) / Double(AV_TIME_BASE)
+        var result: [Chapter] = []
+        for i in 0..<Int(fc.nb_chapters) {
+            guard let c = list[i]?.pointee else { continue }
+            let tb = av_q2d(c.time_base)
+            let title = av_dict_get(c.metadata, "title", nil, 0).flatMap { ffString($0.pointee.value) }
+            result.append(Chapter(start: max(0, Double(c.start) * tb - start), end: Double(c.end) * tb - start,
+                                  title: title?.isEmpty == false ? title : nil))
+        }
+        return result.sorted { $0.start < $1.start }
     }
 
     static func describe(stream st: UnsafeMutablePointer<AVStream>) -> StreamInfo {

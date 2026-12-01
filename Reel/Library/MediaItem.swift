@@ -21,7 +21,16 @@ struct MediaItem: Codable, Identifiable, Equatable, Sendable {
 
     var id: String { identity.key }
     var fileName: String { url.lastPathComponent }
-    var title: String { url.deletingPathExtension().lastPathComponent }
+    /// Name, year and episode read from the release-style file name.
+    var movieTitle: MovieTitle { MovieTitle(fileName: fileName) }
+    /// "Sigma (2026)", or "Blade Runner 2099 · S01E06 · Kill The Killers" for an episode.
+    var title: String { Self.displayTitle(movieTitle) }
+    var isEpisode: Bool { movieTitle.episode != nil }
+
+    static func displayTitle(_ t: MovieTitle) -> String {
+        guard let sub = t.subtitle else { return t.title }
+        return "\(t.title) · \(sub)"
+    }
 
     var resolutionLabel: String? {
         guard let w = width, let h = height else { return nil }

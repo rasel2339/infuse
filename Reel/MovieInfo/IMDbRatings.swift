@@ -9,6 +9,12 @@ struct MovieFacts: Codable, Equatable, Sendable {
     var genre: String?         // "Action, Thriller"
     var runtime: String?       // "128 min"
     var rated: String?         // "PG-13"
+    var poster: URL?
+    var plot: String?
+    var title: String?         // as IMDb writes it
+    var year: String?          // "2026" or "2019–2023"
+
+    var imdbURL: URL { URL(string: "https://www.imdb.com/title/\(imdbID)/")! }
 
     /// "Action, Thriller · 128 min · PG-13"
     var details: String {
@@ -28,12 +34,16 @@ struct OMDbClient: Sendable {
         var year: Int?
         var season: Int?
         var episode: Int?
+        /// Look up the series itself (for its poster), not an episode or a film.
+        var series = false
     }
 
     func url(_ q: Query) -> URL {
         var c = URLComponents(string: "https://www.omdbapi.com/")!
         var items = [URLQueryItem(name: "apikey", value: apiKey), URLQueryItem(name: "t", value: q.title)]
-        if let season = q.season, let episode = q.episode {
+        if q.series {
+            items.append(URLQueryItem(name: "type", value: "series"))
+        } else if let season = q.season, let episode = q.episode {
             items += [URLQueryItem(name: "Season", value: String(season)), URLQueryItem(name: "Episode", value: String(episode))]
         } else {
             if let year = q.year { items.append(URLQueryItem(name: "y", value: String(year))) }
@@ -66,7 +76,9 @@ struct OMDbClient: Sendable {
             return v
         }
         return MovieFacts(imdbID: id, rating: field("imdbRating"), votes: field("imdbVotes"),
-                          genre: field("Genre"), runtime: field("Runtime"), rated: field("Rated"))
+                          genre: field("Genre"), runtime: field("Runtime"), rated: field("Rated"),
+                          poster: field("Poster").flatMap(URL.init(string:)), plot: field("Plot"),
+                          title: field("Title"), year: field("Year"))
     }
 }
 
@@ -74,7 +86,7 @@ struct OMDbClient: Sendable {
 @MainActor
 enum IMDbRatings {
     private static let keyAccount = "omdb-api-key"
-    private static let cacheKey = "imdb.cache"
+    private static let cacheKey = "imdb.cache.v2"
 
     static var apiKey: String {
         get { Keychain.string(keyAccount) ?? "" }
@@ -87,7 +99,7 @@ enum IMDbRatings {
     }
 
     static func cacheID(_ q: OMDbClient.Query) -> String {
-        "\(q.title.lowercased())|\(q.year.map(String.init) ?? "")|\(q.season.map(String.init) ?? "")|\(q.episode.map(String.init) ?? "")"
+        "\(q.series ? "tv:" : "")\(q.title.lowercased())|\(q.year.map(String.init) ?? "")|\(q.season.map(String.init) ?? "")|\(q.episode.map(String.init) ?? "")"
     }
 
     private static var cache: [String: MovieFacts] {
@@ -98,10 +110,25 @@ enum IMDbRatings {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: cacheKey) }
     }
 
-    /// Facts for the film, from the cache or OMDb. Nil without a key or when it isn't found.
+    /// Facts for the film (or the episode), from the cache or OMDb. Nil without a key or when it
+    /// isn't found.
     static func facts(for title: MovieTitle) async -> MovieFacts? {
-        let q = query(for: title)
-        guard !q.title.isEmpty else { return nil }
+        await facts(query(for: title))
+    }
+
+    /// The series an episode belongs to (its poster and overall rating).
+    static func seriesFacts(name: String) async -> MovieFacts? {
+        await facts(OMDbClient.Query(title: name, series: true))
+    }
+
+    /// Already known, without asking OMDb.
+    static func cached(_ q: OMDbClient.Query) -> MovieFacts? { cache[cacheID(q)] }
+
+    /// Titles OMDb didn't know, so they aren't asked again during this run.
+    private static var misses = Set<String>()
+
+    static func facts(_ q: OMDbClient.Query) async -> MovieFacts? {
+        guard !q.title.isEmpty, !misses.contains(cacheID(q)) else { return nil }
         let id = cacheID(q)
         if let cached = cache[id] { return cached }
         let key = apiKey
@@ -116,7 +143,7 @@ enum IMDbRatings {
                     found = try await OMDbClient(apiKey: key).lookup(near)
                 }
             }
-            if let found { cache[id] = found }
+            if let found { cache[id] = found } else { misses.insert(id) }
             return found
         } catch {
             Log.app.error("IMDb rating lookup failed: \(error.localizedDescription, privacy: .public)")

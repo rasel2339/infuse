@@ -69,7 +69,7 @@ final class PlayerView: NSView {
         }
         guard let subtitles = controller.subtitles else { return }
         let t = controller.preciseTime
-        subtitleLayer.show(subtitles.activeCues(at: t), style: AppSettings.shared.subtitleStyle)
+        subtitleLayer.show(subtitles.activeCues(at: t - controller.subtitleDelay), style: AppSettings.shared.subtitleStyle)
         if Date().timeIntervalSince(lastPrune) > 10 {
             lastPrune = Date()
             subtitles.prune(before: t)

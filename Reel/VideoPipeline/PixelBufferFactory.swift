@@ -20,6 +20,13 @@ final class PixelBufferFactory {
 
     deinit { sws_freeContext(sws) }
 
+    /// The frame as a CVPixelBuffer with its colour tagged (for screenshots and previews).
+    func taggedPixelBuffer(for frame: UnsafeMutablePointer<AVFrame>) -> CVPixelBuffer? {
+        guard let buffer = pixelBuffer(for: frame) else { return nil }
+        attachColour(to: buffer, frame: frame)
+        return buffer
+    }
+
     /// CMSampleBuffer for a decoded frame at `pts` lasting `duration`.
     func sampleBuffer(for frame: UnsafeMutablePointer<AVFrame>, pts: CMTime, duration: CMTime) -> CMSampleBuffer? {
         guard let pixelBuffer = pixelBuffer(for: frame) else { return nil }

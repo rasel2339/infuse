@@ -109,6 +109,7 @@ final class VideoMouseHandler {
         // A banner that was just closed can't report the pointer leaving it, so only trust the
         // flag while one is showing.
         let bannerShowing = controller.resumedFrom != nil || controller.virtualSurroundOffer != nil
+            || controller.showSkipIntro || controller.showUpNext
         if bannerShowing && ui.isOverBanner { return false }
         guard let content = window.contentView else { return false }
         if let frame = content.superview, let hit = frame.hitTest(frame.convert(event.locationInWindow, from: nil)) {

@@ -148,6 +148,14 @@ struct StreamInfo: Identifiable, Codable, Equatable, Sendable {
     var id: Int { index }
 }
 
+/// A chapter mark ("Opening Credits", or just "Chapter 3").
+struct Chapter: Codable, Equatable, Sendable, Identifiable {
+    var start: Double
+    var end: Double
+    var title: String?
+    var id: Double { start }
+}
+
 struct MediaInfo: Codable, Equatable, Sendable {
     var url: URL
     var formatName: String          // FFmpeg demuxer name, e.g. "matroska,webm"
@@ -156,6 +164,7 @@ struct MediaInfo: Codable, Equatable, Sendable {
     var bitRate: Int?
     var fileSize: Int64?
     var streams: [StreamInfo]
+    var chapters: [Chapter] = []
 
     var videoStreams: [StreamInfo] { streams.filter { $0.kind == .video && !$0.isAttachedPicture } }
     var audioStreams: [StreamInfo] { streams.filter { $0.kind == .audio } }

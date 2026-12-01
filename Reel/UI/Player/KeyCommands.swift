@@ -3,6 +3,8 @@ import AppKit
 /// Player keyboard shortcuts.
 ///   Space play/pause · ←/→ ±10 s · ⇧←/→ ±60 s · ↑/↓ volume · F full screen · M mute · Esc exit full screen
 ///   I info overlay · S cycle subtitles · A cycle audio tracks · Z zoom to fill
+///   G / H subtitles earlier / later · [ / ] intro start / end · N next episode · P screenshot
+///   , / . previous / next chapter · B sound boost
 @MainActor
 enum KeyCommands {
     static func handle(_ event: NSEvent, controller: PlaybackController, ui: PlayerUIState, window: NSWindow?) -> Bool {
@@ -33,6 +35,17 @@ enum KeyCommands {
             case "s": controller.cycleSubtitles()
             case "a": controller.cycleAudio()
             case "z": controller.toggleZoomToFill()
+            case "g": controller.shiftSubtitles(by: shift ? -1 : -0.1)
+            case "h": controller.shiftSubtitles(by: shift ? 1 : 0.1)
+            case "[": controller.markIntroStart()
+            case "]": controller.markIntroEnd()
+            case "n": controller.playNextEpisode()
+            case "p": controller.takeScreenshot()
+            case "b":
+                let all = SoundEnhancement.allCases
+                controller.setSoundEnhancement(all[((all.firstIndex(of: controller.soundEnhancement) ?? 0) + 1) % all.count])
+            case ".": controller.nextChapter()
+            case ",": controller.previousChapter()
             default: return false
             }
         }

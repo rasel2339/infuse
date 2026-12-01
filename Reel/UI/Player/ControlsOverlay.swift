@@ -29,7 +29,7 @@ struct ControlsOverlay: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.black.opacity(0.7), in: Capsule())
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, ui.controlsVisible ? 104 : 28)
+                    .padding(.top, ui.controlsVisible ? 134 : 28)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -37,7 +37,7 @@ struct ControlsOverlay: View {
             if ui.showInfo {
                 InfoOverlay(controller: controller)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, 104).padding(.leading, 24)
+                    .padding(.top, 134).padding(.leading, 24)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -57,7 +57,34 @@ struct ControlsOverlay: View {
             }
             .onHover { ui.isOverBanner = $0 }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, 104).padding(.trailing, 24)
+            .padding(.top, 134).padding(.trailing, 24)
+
+            // Skip Intro / Up Next, bottom-right above the control bar.
+            VStack(alignment: .trailing, spacing: 10) {
+                if controller.showSkipIntro {
+                    Button { controller.skipIntro() } label: {
+                        Label("Skip Intro", systemImage: "forward.end.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.black)
+                    .background(.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 8))
+                    .transition(.opacity)
+                }
+                if controller.showUpNext, let next = controller.nextEpisode {
+                    UpNextBanner(next: MovieTitle(fileName: next.lastPathComponent),
+                                 countdown: controller.upNextCountdown,
+                                 play: controller.playNextEpisode, dismiss: controller.dismissUpNext)
+                        .transition(.opacity)
+                }
+            }
+            .onHover { ui.isOverBanner = $0 }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .padding(.trailing, 32)
+            .padding(.bottom, ui.controlsVisible ? 110 : 32)
+            .animation(.easeOut(duration: 0.2), value: controller.showSkipIntro)
+            .animation(.easeOut(duration: 0.2), value: controller.showUpNext)
 
             if ui.controlsVisible {
                 ControlBar(controller: controller, ui: ui)
@@ -157,7 +184,7 @@ private struct TitleBar: View {
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
         .padding(.horizontal, 90)   // clear of the close/minimise/zoom buttons
-        .padding(.top, 6)
+        .padding(.top, 36)
         .padding(.bottom, 30)
         .frame(maxWidth: .infinity)
         .background(
@@ -197,6 +224,7 @@ private struct ControlBar: View {
                 SubtitleMenu(controller: controller, ui: ui)
                 SpeedMenu(controller: controller)
                 ZoomToFillButton(controller: controller)
+                MoreMenu(controller: controller)
                 VolumeControl(controller: controller)
 
                 if ui.pictureInPictureSupported {
@@ -238,6 +266,13 @@ struct SeekBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.25)).frame(height: 5)
                 Capsule().fill(.white).frame(width: width * CGFloat(min(max(fraction, 0), 1)), height: 5)
+                // Chapter marks.
+                if controller.duration > 0 {
+                    ForEach(controller.chapters.dropFirst()) { c in
+                        Rectangle().fill(.black.opacity(0.7)).frame(width: 2, height: 5)
+                            .offset(x: width * CGFloat(c.start / controller.duration) - 1)
+                    }
+                }
                 Circle().fill(.white).frame(width: 13, height: 13)
                     .offset(x: width * CGFloat(min(max(fraction, 0), 1)) - 6.5)
                     .opacity(controller.scrubPosition != nil || hoverX != nil ? 1 : 0)
@@ -251,12 +286,12 @@ struct SeekBar: View {
                 if case .active(let p) = phase { hoverX = p.x } else { hoverX = nil }
             }
             .overlay(alignment: .topLeading) {
-                if let x = hoverX, controller.duration > 0 {
-                    Text(Formatting.time(time(at: x, width: width)))
-                        .font(.caption).monospacedDigit()
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4))
-                        .offset(x: min(max(0, x - 24), width - 48), y: -26)
+                if let x = hoverX ?? scrubX(width), controller.duration > 0 {
+                    let t = time(at: x, width: width)
+                    SeekPreview(controller: controller, time: t,
+                                chapter: controller.chapters.last { $0.start <= t }?.title)
+                        .fixedSize()
+                        .offset(x: min(max(0, x - 120), width - 240), y: -(SeekPreview.height(controller) + 34))
                         .allowsHitTesting(false)
                 }
             }
@@ -266,6 +301,11 @@ struct SeekBar: View {
 
     private func time(at x: CGFloat, width: CGFloat) -> Double {
         Double(min(max(0, x / width), 1)) * controller.duration
+    }
+
+    private func scrubX(_ width: CGFloat) -> CGFloat? {
+        guard let s = controller.scrubPosition, controller.duration > 0 else { return nil }
+        return CGFloat(s / controller.duration) * width
     }
 }
 
@@ -340,6 +380,11 @@ private struct SubtitleMenu: View {
                 }
             }
             Divider()
+            Menu("Timing\(controller.subtitleDelay == 0 ? "" : String(format: " (%+.1f s)", controller.subtitleDelay))") {
+                Button("Show Earlier (G)") { controller.shiftSubtitles(by: -0.1) }
+                Button("Show Later (H)") { controller.shiftSubtitles(by: 0.1) }
+                Button("Reset") { controller.setSubtitleDelay(0) }.disabled(controller.subtitleDelay == 0)
+            }
             Button("Download Subtitles…") { ui.showSubtitleDownload = true }
             OpenSettingsButton(.subtitles) { Text("Subtitle Style…") }
         } label: {
@@ -473,5 +518,159 @@ private struct ResumeBanner: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(.black.opacity(0.7), in: Capsule())
         .environment(\.colorScheme, .dark)
+    }
+}
+
+// MARK: - Seek preview, More menu, Up Next
+
+/// The picture and time above the seek bar while hovering or dragging.
+private struct SeekPreview: View {
+    let controller: PlaybackController
+    let time: Double
+    let chapter: String?
+    @State private var image: CGImage?
+
+    static func height(_ controller: PlaybackController) -> CGFloat {
+        guard controller.media?.videoStream != nil else { return 0 }
+        guard let size = controller.media?.displaySize, size.width > 0 else { return 126 }
+        return min(180, 224 * size.height / size.width)
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if controller.media?.videoStream != nil {
+                Group {
+                    if let image = image ?? controller.cachedPreview(at: time) {
+                        Image(decorative: image, scale: 1).resizable()
+                    } else {
+                        Rectangle().fill(.black.opacity(0.6)).overlay(ProgressView().controlSize(.small))
+                    }
+                }
+                .frame(width: 224, height: Self.height(controller))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.6), lineWidth: 1))
+            }
+            HStack(spacing: 6) {
+                Text(Formatting.time(time)).monospacedDigit()
+                if let chapter { Text("· \(chapter)").lineLimit(1) }
+            }
+            .font(.caption)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4))
+        }
+        .frame(width: 240)
+        .task(id: Int(time / PlaybackController.previewStep)) {
+            // A short pause so sweeping across the bar doesn't decode every stop on the way.
+            if controller.cachedPreview(at: time) == nil { try? await Task.sleep(for: .milliseconds(80)) }
+            guard !Task.isCancelled else { return }
+            image = await controller.preview(at: time)
+        }
+    }
+}
+
+/// Chapters, sleep timer, screenshot, sound boost, intro marks.
+private struct MoreMenu: View {
+    let controller: PlaybackController
+
+    var body: some View {
+        Menu {
+            if !controller.chapters.isEmpty {
+                Menu("Chapters") {
+                    ForEach(Array(controller.chapters.enumerated()), id: \.element.id) { i, c in
+                        Button {
+                            controller.goToChapter(c)
+                        } label: {
+                            let name = "\(Formatting.time(c.start))  \(c.title ?? "Chapter \(i + 1)")"
+                            if c == controller.currentChapter { Label(name, systemImage: "checkmark") } else { Text(name) }
+                        }
+                    }
+                    Divider()
+                    Button("Previous Chapter (,)") { controller.previousChapter() }
+                    Button("Next Chapter (.)") { controller.nextChapter() }
+                }
+            }
+            Menu(sleepTitle) {
+                ForEach([15, 30, 45, 60, 90], id: \.self) { m in
+                    Button { controller.setSleepTimer(.minutes(m)) } label: {
+                        if controller.sleepTimer == .minutes(m) { Label("\(m) minutes", systemImage: "checkmark") } else { Text("\(m) minutes") }
+                    }
+                }
+                Button { controller.setSleepTimer(.endOfVideo) } label: {
+                    if controller.sleepTimer == .endOfVideo { Label("End of This Video", systemImage: "checkmark") } else { Text("End of This Video") }
+                }
+                Divider()
+                Button("Off") { controller.setSleepTimer(nil) }.disabled(controller.sleepTimer == nil)
+            }
+            Button("Take Screenshot (P)") { controller.takeScreenshot() }
+            Divider()
+            Menu("Sound Boost\(controller.soundEnhancement == .off ? "" : " (\(controller.soundEnhancement.label))")") {
+                ForEach(SoundEnhancement.allCases) { mode in
+                    Button {
+                        controller.setSoundEnhancement(mode)
+                    } label: {
+                        if mode == controller.soundEnhancement { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
+                    }
+                }
+            }
+            if controller.isEpisode {
+                Divider()
+                Menu("Intro") {
+                    Button("Intro Starts Here ([)") { controller.markIntroStart() }
+                    Button("Intro Ends Here (])") { controller.markIntroEnd() }
+                    Button("Forget Intro Marks") { controller.clearIntro() }.disabled(controller.intro == nil)
+                }
+                if controller.nextEpisode != nil {
+                    Button("Play Next Episode (N)") { controller.playNextEpisode() }
+                }
+            }
+        } label: {
+            Image(systemName: controller.sleepTimer == nil ? "ellipsis.circle" : "moon.zzz.fill").font(.title3)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More: chapters, sleep timer, screenshot, sound boost")
+    }
+
+    private var sleepTitle: String {
+        switch controller.sleepTimer {
+        case nil: return "Sleep Timer"
+        case .endOfVideo: return "Sleep Timer (end of video)"
+        case .minutes:
+            guard let at = controller.sleepAt else { return "Sleep Timer" }
+            return "Sleep Timer (\(max(1, Int(at.timeIntervalSinceNow / 60) + 1)) min left)"
+        }
+    }
+}
+
+/// "Up Next: S01E07 · Episode Name" with Play and a countdown after the end.
+private struct UpNextBanner: View {
+    let next: MovieTitle
+    let countdown: Int?
+    let play: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(countdown.map { "Next episode in \($0)" } ?? "Up Next")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                Text(next.subtitle ?? next.title).font(.headline).lineLimit(1)
+            }
+            Button(action: play) {
+                Label("Play", systemImage: "play.fill").font(.callout.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.black)
+            .background(.white, in: Capsule())
+            Button(action: dismiss) { Image(systemName: "xmark").font(.caption) }
+                .buttonStyle(.plain)
+                .help("Don't play the next episode")
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: 420)
     }
 }
