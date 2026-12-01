@@ -200,7 +200,7 @@ final class SwipeSeekHandler {
             controller.setVolume(before + change)
             controller.showToast(Self.volumeLabel(controller.volume))
         }
-        ui.onActivity?()
+        // Seeking and volume keep the controls hidden; the toast is the feedback.
         return true
     }
 

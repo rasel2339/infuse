@@ -16,14 +16,18 @@ enum KeyCommands {
         switch event.keyCode {
         case 49:  // space
             controller.togglePlayPause()
-        case 123: // ←
-            controller.skip(by: shift ? -60 : -10)
-        case 124: // →
-            controller.skip(by: shift ? 60 : 10)
-        case 126: // ↑
-            controller.setVolume(controller.volume + 0.1)
-        case 125: // ↓
-            controller.setVolume(controller.volume - 0.1)
+        // Seeking and volume keep the controls hidden; a toast shows what changed instead.
+        case 123, 124: // ← / →
+            let seconds: Double = (shift ? 60 : 10) * (event.keyCode == 123 ? -1 : 1)
+            controller.skip(by: seconds)
+            controller.showToast(SwipeSeekHandler.label(steps: seconds < 0 ? -1 : 1, stepSeconds: abs(seconds),
+                                                        target: controller.displayedTime))
+            return true
+        case 125, 126: // ↓ / ↑
+            let before = controller.isMuted ? 0 : controller.volume
+            controller.setVolume(before + (event.keyCode == 126 ? 0.1 : -0.1))
+            controller.showToast(SwipeSeekHandler.volumeLabel(controller.volume))
+            return true
         case 53:  // esc
             guard let window, window.styleMask.contains(.fullScreen) else { return false }
             window.toggleFullScreen(nil)

@@ -184,7 +184,7 @@ private struct TitleBar: View {
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
         .padding(.horizontal, 90)   // clear of the close/minimise/zoom buttons
-        .padding(.top, 36)
+        .padding(.top, 40)
         .padding(.bottom, 30)
         .frame(maxWidth: .infinity)
         .background(
