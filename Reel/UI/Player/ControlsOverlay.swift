@@ -311,6 +311,24 @@ struct SeekBar: View {
 
 // MARK: - Menus and small controls
 
+/// A menu item with the native macOS checkmark when it is the current choice.
+/// (Icons in a `Label` are hidden in macOS menus, so a checkmark image doesn't show; a toggle does.)
+private struct CheckItem: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    init(_ title: String, isSelected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.isSelected = isSelected
+        self.action = action
+    }
+
+    var body: some View {
+        Toggle(title, isOn: Binding(get: { isSelected }, set: { _ in action() }))
+    }
+}
+
 private struct AudioMenu: View {
     let controller: PlaybackController
 
@@ -318,28 +336,16 @@ private struct AudioMenu: View {
         Menu {
             Section("Track") {
                 ForEach(controller.audioTracks) { track in
-                    Button {
+                    CheckItem(TrackLabels.menuTitle(track), isSelected: track.index == controller.selectedAudioIndex) {
                         controller.selectAudio(track.index)
-                    } label: {
-                        if track.index == controller.selectedAudioIndex {
-                            Label(TrackLabels.menuTitle(track), systemImage: "checkmark")
-                        } else {
-                            Text(TrackLabels.menuTitle(track))
-                        }
                     }
                 }
             }
             Section("Sound") {
                 ForEach(AudioMode.allCases) { mode in
                     let title = mode == .auto ? "Auto (\(controller.audioRendering.label))" : mode.label
-                    Button {
+                    CheckItem(title, isSelected: mode == AppSettings.shared.audioMode) {
                         controller.setAudioMode(mode)
-                    } label: {
-                        if mode == AppSettings.shared.audioMode {
-                            Label(title, systemImage: "checkmark")
-                        } else {
-                            Text(title)
-                        }
                     }
                 }
             }
@@ -362,21 +368,13 @@ private struct SubtitleMenu: View {
 
     var body: some View {
         Menu {
-            Button {
+            CheckItem("Off", isSelected: controller.selectedSubtitleID == nil) {
                 controller.selectSubtitle(nil)
-            } label: {
-                if controller.selectedSubtitleID == nil { Label("Off", systemImage: "checkmark") } else { Text("Off") }
             }
             Divider()
             ForEach(controller.subtitleTracks) { track in
-                Button {
+                CheckItem(track.menuTitle, isSelected: track.id == controller.selectedSubtitleID) {
                     controller.selectSubtitle(track.id)
-                } label: {
-                    if track.id == controller.selectedSubtitleID {
-                        Label(track.menuTitle, systemImage: "checkmark")
-                    } else {
-                        Text(track.menuTitle)
-                    }
                 }
             }
             Divider()
@@ -420,14 +418,8 @@ private struct SpeedMenu: View {
     var body: some View {
         Menu {
             ForEach(PlaybackController.speeds, id: \.self) { speed in
-                Button {
+                CheckItem(PlaybackController.speedLabel(speed), isSelected: speed == controller.speed) {
                     controller.setSpeed(speed)
-                } label: {
-                    if speed == controller.speed {
-                        Label(PlaybackController.speedLabel(speed), systemImage: "checkmark")
-                    } else {
-                        Text(PlaybackController.speedLabel(speed))
-                    }
                 }
             }
         } label: {
@@ -577,11 +569,9 @@ private struct MoreMenu: View {
             if !controller.chapters.isEmpty {
                 Menu("Chapters") {
                     ForEach(Array(controller.chapters.enumerated()), id: \.element.id) { i, c in
-                        Button {
+                        CheckItem("\(Formatting.time(c.start))  \(c.title ?? "Chapter \(i + 1)")",
+                                  isSelected: c == controller.currentChapter) {
                             controller.goToChapter(c)
-                        } label: {
-                            let name = "\(Formatting.time(c.start))  \(c.title ?? "Chapter \(i + 1)")"
-                            if c == controller.currentChapter { Label(name, systemImage: "checkmark") } else { Text(name) }
                         }
                     }
                     Divider()
@@ -591,24 +581,22 @@ private struct MoreMenu: View {
             }
             Menu(sleepTitle) {
                 ForEach([15, 30, 45, 60, 90], id: \.self) { m in
-                    Button { controller.setSleepTimer(.minutes(m)) } label: {
-                        if controller.sleepTimer == .minutes(m) { Label("\(m) minutes", systemImage: "checkmark") } else { Text("\(m) minutes") }
+                    CheckItem("\(m) minutes", isSelected: controller.sleepTimer == .minutes(m)) {
+                        controller.setSleepTimer(.minutes(m))
                     }
                 }
-                Button { controller.setSleepTimer(.endOfVideo) } label: {
-                    if controller.sleepTimer == .endOfVideo { Label("End of This Video", systemImage: "checkmark") } else { Text("End of This Video") }
+                CheckItem("End of This Video", isSelected: controller.sleepTimer == .endOfVideo) {
+                    controller.setSleepTimer(.endOfVideo)
                 }
                 Divider()
-                Button("Off") { controller.setSleepTimer(nil) }.disabled(controller.sleepTimer == nil)
+                CheckItem("Off", isSelected: controller.sleepTimer == nil) { controller.setSleepTimer(nil) }
             }
             Button("Take Screenshot (P)") { controller.takeScreenshot() }
             Divider()
             Menu("Sound Boost\(controller.soundEnhancement == .off ? "" : " (\(controller.soundEnhancement.label))")") {
                 ForEach(SoundEnhancement.allCases) { mode in
-                    Button {
+                    CheckItem(mode.label, isSelected: mode == controller.soundEnhancement) {
                         controller.setSoundEnhancement(mode)
-                    } label: {
-                        if mode == controller.soundEnhancement { Label(mode.label, systemImage: "checkmark") } else { Text(mode.label) }
                     }
                 }
             }
