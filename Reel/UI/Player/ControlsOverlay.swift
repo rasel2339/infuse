@@ -10,7 +10,10 @@ struct ControlsOverlay: View {
         ZStack(alignment: .bottom) {
             // Clicks and drags on the picture are handled by VideoMouseHandler (click to
             // play/pause, double-click for full screen, drag to move the window).
+            // A right-click opens a menu with every player option.
             Color.clear
+                .contentShape(Rectangle())
+                .contextMenu { PlayerContextMenu(controller: controller, ui: ui) }
 
             statusOverlay
 
@@ -329,11 +332,56 @@ private struct CheckItem: View {
     }
 }
 
+/// Everything you can do in the player, shown when you right-click the picture.
+/// Reuses the control bar's menu contents so the two always match.
+private struct PlayerContextMenu: View {
+    let controller: PlaybackController
+    let ui: PlayerUIState
+
+    var body: some View {
+        Button(controller.isPlaying ? "Pause" : "Play") { controller.togglePlayPause() }
+        Button("Back 10 Seconds") { controller.skip(by: -10) }
+        Button("Forward 10 Seconds") { controller.skip(by: 10) }
+        Divider()
+        Menu("Audio") { AudioMenuItems(controller: controller) }
+            .disabled(controller.audioTracks.isEmpty)
+        Menu("Subtitles") { SubtitleMenuItems(controller: controller, ui: ui) }
+        Menu("Speed (\(PlaybackController.speedLabel(controller.speed)))") { SpeedMenuItems(controller: controller) }
+        Divider()
+        CheckItem("Zoom to Fill", isSelected: controller.zoomToFill) { controller.toggleZoomToFill() }
+        CheckItem("Mute", isSelected: controller.isMuted) { controller.setMuted(!controller.isMuted) }
+        CheckItem("Show Stream Info", isSelected: ui.showInfo) { ui.showInfo.toggle() }
+        Divider()
+        MoreMenuItems(controller: controller)
+        Divider()
+        if ui.pictureInPictureSupported {
+            Button("Picture in Picture") { ui.togglePictureInPicture?() }
+        }
+        Button("Full Screen") { ui.toggleFullScreen?() }
+    }
+}
+
 private struct AudioMenu: View {
     let controller: PlaybackController
 
     var body: some View {
         Menu {
+            AudioMenuItems(controller: controller)
+        } label: {
+            Image(systemName: "waveform").font(.title3)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(controller.audioTracks.isEmpty)
+        .help("Audio (A)")
+    }
+}
+
+private struct AudioMenuItems: View {
+    let controller: PlaybackController
+
+    var body: some View {
             Section("Track") {
                 ForEach(controller.audioTracks) { track in
                     CheckItem(TrackLabels.menuTitle(track), isSelected: track.index == controller.selectedAudioIndex) {
@@ -351,14 +399,6 @@ private struct AudioMenu: View {
             }
             Divider()
             OpenSettingsButton(.audio) { Text("Audio Settings…") }
-        } label: {
-            Image(systemName: "waveform").font(.title3)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .disabled(controller.audioTracks.isEmpty)
-        .help("Audio (A)")
     }
 }
 
@@ -368,6 +408,23 @@ private struct SubtitleMenu: View {
 
     var body: some View {
         Menu {
+            SubtitleMenuItems(controller: controller, ui: ui)
+        } label: {
+            Image(systemName: controller.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
+                .font(.title3)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Subtitles (S)")
+    }
+}
+
+private struct SubtitleMenuItems: View {
+    let controller: PlaybackController
+    let ui: PlayerUIState
+
+    var body: some View {
             CheckItem("Off", isSelected: controller.selectedSubtitleID == nil) {
                 controller.selectSubtitle(nil)
             }
@@ -385,14 +442,6 @@ private struct SubtitleMenu: View {
             }
             Button("Download Subtitles…") { ui.showSubtitleDownload = true }
             OpenSettingsButton(.subtitles) { Text("Subtitle Style…") }
-        } label: {
-            Image(systemName: controller.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
-                .font(.title3)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Subtitles (S)")
     }
 }
 
@@ -417,11 +466,7 @@ private struct SpeedMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(PlaybackController.speeds, id: \.self) { speed in
-                CheckItem(PlaybackController.speedLabel(speed), isSelected: speed == controller.speed) {
-                    controller.setSpeed(speed)
-                }
-            }
+            SpeedMenuItems(controller: controller)
         } label: {
             Text(PlaybackController.speedLabel(controller.speed))
                 .font(.callout.weight(.semibold)).monospacedDigit()
@@ -430,6 +475,18 @@ private struct SpeedMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Playback speed")
+    }
+}
+
+private struct SpeedMenuItems: View {
+    let controller: PlaybackController
+
+    var body: some View {
+        ForEach(PlaybackController.speeds, id: \.self) { speed in
+            CheckItem(PlaybackController.speedLabel(speed), isSelected: speed == controller.speed) {
+                controller.setSpeed(speed)
+            }
+        }
     }
 }
 
@@ -566,6 +623,21 @@ private struct MoreMenu: View {
 
     var body: some View {
         Menu {
+            MoreMenuItems(controller: controller)
+        } label: {
+            Image(systemName: controller.sleepTimer == nil ? "ellipsis.circle" : "moon.zzz.fill").font(.title3)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More: chapters, sleep timer, screenshot, sound boost")
+    }
+}
+
+private struct MoreMenuItems: View {
+    let controller: PlaybackController
+
+    var body: some View {
             if !controller.chapters.isEmpty {
                 Menu("Chapters") {
                     ForEach(Array(controller.chapters.enumerated()), id: \.element.id) { i, c in
@@ -611,13 +683,6 @@ private struct MoreMenu: View {
                     Button("Play Next Episode (N)") { controller.playNextEpisode() }
                 }
             }
-        } label: {
-            Image(systemName: controller.sleepTimer == nil ? "ellipsis.circle" : "moon.zzz.fill").font(.title3)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More: chapters, sleep timer, screenshot, sound boost")
     }
 
     private var sleepTitle: String {
