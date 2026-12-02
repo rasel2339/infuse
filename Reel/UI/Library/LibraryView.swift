@@ -132,12 +132,14 @@ struct LibraryView: View {
         switch selection ?? .continueWatching {
         case .continueWatching:
             HistoryList(model: model, entries: filtered(model.history.continueWatching()), showProgress: true,
-                        emptyTitle: "Nothing in progress", emptyMessage: "Videos you stop part-way through appear here.")
+                        emptyTitle: "Nothing in progress", emptyMessage: "Videos you stop part-way through appear here.",
+                        grid: gridLayout)
                 .navigationTitle("Continue Watching")
                 .id(model.historyVersion)
         case .recent:
             HistoryList(model: model, entries: filtered(model.history.recentlyPlayed()), showProgress: false,
-                        emptyTitle: "Nothing played yet", emptyMessage: "Open a video, or drop one here.")
+                        emptyTitle: "Nothing played yet", emptyMessage: "Open a video, or drop one here.",
+                        grid: gridLayout)
                 .navigationTitle("Recently Played")
                 .id(model.historyVersion)
         case .all:
@@ -454,26 +456,46 @@ private struct HistoryList: View {
     let showProgress: Bool
     let emptyTitle: String
     let emptyMessage: String
+    var grid = false
 
     var body: some View {
         if entries.isEmpty {
             ContentUnavailableView(emptyTitle, systemImage: showProgress ? "play.circle" : "clock",
                                    description: Text(emptyMessage))
+        } else if grid {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20)], spacing: 22) {
+                    ForEach(entries, id: \.identity) { entry in
+                        let t = entry.movieTitle
+                        PosterCard(title: t,
+                                   caption: showProgress ? "\(Formatting.time(entry.remaining)) left"
+                                                         : (t.subtitle ?? Formatting.time(entry.duration)),
+                                   heading: t.episode != nil ? t.name : t.title,
+                                   progress: showProgress || (!entry.finished && entry.position > 30) ? entry.progress : nil)
+                            .onTapGesture(count: 2) { model.play(entry.url) }
+                            .contextMenu { menu(entry) }
+                            .help(entry.url.lastPathComponent)
+                    }
+                }
+                .padding(20)
+            }
         } else {
             List(entries, id: \.identity) { entry in
                 HistoryRow(entry: entry, item: LibraryStore.shared.item(for: entry.identity), showProgress: showProgress)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { model.play(entry.url) }
-                    .contextMenu {
-                        Button("Play") { model.play(entry.url) }
-                        Button("Play from Beginning") { model.play(entry.url, startOver: true) }
-                        Button("Get Info") { model.inspect(entry.url) }
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                        Divider()
-                        Button("Remove from History") { model.forget(entry.identity) }
-                    }
+                    .contextMenu { menu(entry) }
             }
         }
+    }
+
+    @ViewBuilder private func menu(_ entry: HistoryEntry) -> some View {
+        Button("Play") { model.play(entry.url) }
+        Button("Play from Beginning") { model.play(entry.url, startOver: true) }
+        Button("Get Info") { model.inspect(entry.url) }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+        Divider()
+        Button("Remove from History") { model.forget(entry.identity) }
     }
 }
 
